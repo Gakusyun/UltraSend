@@ -33,8 +33,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -43,6 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.chikika.ultrasend.R
 import com.chikika.ultrasend.WebReceiveState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Entry card on the home screen: other devices send files through a browser. */
 @Composable
@@ -113,7 +118,13 @@ internal fun WebReceiveContent(
     onCopy: (String) -> Unit,
     onStop: () -> Unit,
 ) {
-    val qr = remember(state?.url) { state?.let { generateQrCode(it.url) } }
+    var qr by remember(state?.url) {
+        mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    }
+    LaunchedEffect(state?.url) {
+        val url = state?.url
+        qr = if (url == null) null else withContext(Dispatchers.Default) { generateQrCode(url) }
+    }
     Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -154,9 +165,10 @@ internal fun WebReceiveContent(
                             shape = RoundedCornerShape(20.dp),
                             modifier = Modifier.size(156.dp),
                         ) {
-                            if (qr != null) {
+                            val bitmap = qr
+                            if (bitmap != null) {
                                 Image(
-                                    bitmap = qr,
+                                    bitmap = bitmap,
                                     contentDescription = stringResource(R.string.web_share_scan),
                                     modifier = Modifier.padding(10.dp),
                                 )

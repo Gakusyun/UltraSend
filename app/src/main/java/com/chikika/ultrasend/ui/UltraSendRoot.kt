@@ -9,22 +9,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,6 +23,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,12 +53,10 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Public
@@ -75,7 +66,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -118,12 +108,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -151,12 +136,13 @@ import com.chikika.ultrasend.data.TransferFile
 import com.chikika.ultrasend.data.TransferFileStatus
 import com.chikika.ultrasend.data.TransferSession
 import com.chikika.ultrasend.data.TransferStatus
+import com.chikika.ultrasend.util.formatBytes
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.util.Locale
+import kotlinx.coroutines.withContext
 
 private enum class Screen { Home, Settings, History }
 
@@ -188,15 +174,15 @@ fun UltraSendRoot() {
     val sharedUris by container.pendingShare.collectAsStateWithLifecycle()
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
-    var pendingUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var pendingUris by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var showPeerSheet by remember { mutableStateOf(false) }
-    var targetPeer by remember { mutableStateOf<PeerDevice?>(null) }
+    var targetFingerprint by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTransferId by remember { mutableStateOf<String?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showWebShare by remember { mutableStateOf(false) }
     var showWebReceive by rememberSaveable { mutableStateOf(false) }
     var showHistory by rememberSaveable { mutableStateOf(false) }
-    var pickMode by remember { mutableStateOf(PickMode.PEER) }
+    var pickMode by rememberSaveable { mutableStateOf(PickMode.PEER) }
     var addHost by rememberSaveable { mutableStateOf("") }
     var addPort by rememberSaveable { mutableStateOf("53317") }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -220,7 +206,7 @@ fun UltraSendRoot() {
 
     LaunchedEffect(sharedUris) {
         if (sharedUris.isNotEmpty()) {
-            pendingUris = sharedUris
+            pendingUris = sharedUris.map { it.toString() }
             showPeerSheet = true
             container.consumeSharedUris()
         }
@@ -231,11 +217,14 @@ fun UltraSendRoot() {
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.size > 20) {
+            scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.snack_files_truncated, 20)) }
+        }
         val picked = uris.take(20)
         if (picked.isEmpty()) return@rememberLauncherForActivityResult
-        val peer = targetPeer
+        val peer = targetFingerprint?.let { fp -> peers.firstOrNull { it.fingerprint == fp } }
         val mode = pickMode
-        targetPeer = null
+        targetFingerprint = null
         pickMode = PickMode.PEER
         when {
             mode == PickMode.WEB -> container.startWebShare(picked) { ok ->
@@ -245,7 +234,7 @@ fun UltraSendRoot() {
             }
             peer != null -> sendTo(peer, picked)
             else -> {
-                pendingUris = picked
+                pendingUris = picked.map { it.toString() }
                 showPeerSheet = true
             }
         }
@@ -310,14 +299,13 @@ fun UltraSendRoot() {
                     },
                     onQuickSaveChange = container.settings::setQuickSave,
                     onToggleService = { running ->
+                        container.setServiceEnabled(running)
                         if (running) {
-                            container.start()
                             ContextCompat.startForegroundService(
                                 context,
                                 Intent(context, com.chikika.ultrasend.service.UltraSendService::class.java),
                             )
                         } else {
-                            container.stop()
                             context.stopService(Intent(context, com.chikika.ultrasend.service.UltraSendService::class.java))
                         }
                     },
@@ -344,17 +332,17 @@ fun UltraSendRoot() {
                     scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.snack_searching)) }
                 },
                 onPickFiles = {
-                    targetPeer = null
+                    targetFingerprint = null
                     pickMode = PickMode.PEER
                     picker.launch(arrayOf("*/*"))
                 },
                 onPickForBrowser = {
-                    targetPeer = null
+                    targetFingerprint = null
                     pickMode = PickMode.WEB
                     picker.launch(arrayOf("*/*"))
                 },
                 onSendToPeer = { peer ->
-                    targetPeer = peer
+                    targetFingerprint = peer.fingerprint
                     picker.launch(arrayOf("*/*"))
                 },
                 onShowTransfer = { selectedTransferId = it },
@@ -435,12 +423,12 @@ fun UltraSendRoot() {
                 onToggleFavorite = { container.favorites.toggle(it.fingerprint) },
                 onPeer = { peer ->
                     showPeerSheet = false
-                    sendTo(peer, pendingUris)
+                    sendTo(peer, pendingUris.map(Uri::parse))
                     pendingUris = emptyList()
                 },
                 onBrowserShare = {
                     showPeerSheet = false
-                    container.startWebShare(pendingUris) { ok ->
+                    container.startWebShare(pendingUris.map(Uri::parse)) { ok ->
                         scope.launch {
                             if (!ok) snackbarHostState.showSnackbar(context.getString(R.string.snack_web_share_failed))
                         }
@@ -758,7 +746,7 @@ private fun StatusCard(alias: String, serverState: ServerState) {
             if (serverState.running) {
                 stringResource(R.string.status_ready)
             } else {
-                serverState.error ?: stringResource(R.string.status_offline)
+                stringResource(R.string.status_offline)
             },
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onPrimaryContainer.copy(alpha = 0.72f),
@@ -907,28 +895,35 @@ private fun DeviceRow(
     onClick: () -> Unit,
 ) {
     Surface(
-        onClick = onClick,
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            DeviceAvatar(peer)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    peer.alias,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${peer.deviceModel ?: stringResource(R.string.unknown_device)} · ${peer.host}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clickable(onClick = onClick)
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DeviceAvatar(peer)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        peer.alias,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${peer.deviceModel ?: stringResource(R.string.unknown_device)} · ${peer.host}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             IconButton(onClick = onToggleFavorite) {
                 Icon(
@@ -1277,7 +1272,13 @@ private fun PeerSheet(
                     IconButton(onClick = { onToggleFavorite(peer) }) {
                         Icon(
                             if (peer.fingerprint.uppercase() in favorites) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                            contentDescription = null,
+                            contentDescription = stringResource(
+                                if (peer.fingerprint.uppercase() in favorites) {
+                                    R.string.action_unfavorite
+                                } else {
+                                    R.string.action_favorite
+                                }
+                            ),
                             tint = if (peer.fingerprint.uppercase() in favorites) {
                                 MaterialTheme.colorScheme.primary
                             } else {
@@ -1329,7 +1330,12 @@ private fun PeerSheet(
 
 @Composable
 private fun WebShareContent(state: WebShareState, onCopy: (String) -> Unit, onStop: () -> Unit) {
-    val qr = remember(state.pairUrl) { generateQrCode(state.pairUrl) }
+    var qr by remember(state.pairUrl) {
+        mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    }
+    LaunchedEffect(state.pairUrl) {
+        qr = withContext(Dispatchers.Default) { generateQrCode(state.pairUrl) }
+    }
     Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -1357,9 +1363,9 @@ private fun WebShareContent(state: WebShareState, onCopy: (String) -> Unit, onSt
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.size(156.dp),
             ) {
-                if (qr != null) {
+                qr?.let { bitmap: androidx.compose.ui.graphics.ImageBitmap ->
                     Image(
-                        bitmap = qr,
+                        bitmap = bitmap,
                         contentDescription = stringResource(R.string.web_share_scan),
                         modifier = Modifier.padding(10.dp),
                     )
@@ -1428,7 +1434,7 @@ private fun WebShareContent(state: WebShareState, onCopy: (String) -> Unit, onSt
     }
 }
 
-internal fun generateQrCode(text: String, size: Int = 512): androidx.compose.ui.graphics.ImageBitmap? {
+internal fun generateQrCode(text: String, size: Int = 256): androidx.compose.ui.graphics.ImageBitmap? {
     return runCatching {
         val hints = mapOf(
             EncodeHintType.MARGIN to 1,
@@ -1438,11 +1444,14 @@ internal fun generateQrCode(text: String, size: Int = 512): androidx.compose.ui.
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val black = android.graphics.Color.BLACK
         val white = android.graphics.Color.WHITE
-        for (x in 0 until size) {
-            for (y in 0 until size) {
-                bitmap.setPixel(x, y, if (matrix.get(x, y)) black else white)
+        val pixels = IntArray(size * size)
+        var i = 0
+        for (y in 0 until size) {
+            for (x in 0 until size) {
+                pixels[i++] = if (matrix.get(x, y)) black else white
             }
         }
+        bitmap.setPixels(pixels, 0, size, 0, 0, size, size)
         bitmap.asImageBitmap()
     }.getOrNull()
 }
@@ -1568,6 +1577,11 @@ private fun SettingsScreen(
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     )
                 }
+                Text(
+                    stringResource(R.string.settings_pin_session_note),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             SettingsCard(title = stringResource(R.string.settings_appearance)) {
@@ -1647,8 +1661,6 @@ private fun SettingsScreen(
             "" to context.getString(R.string.language_system),
             "en" to "English",
             "zh-CN" to "简体中文",
-            "zh-TW" to "繁體中文",
-            "ja" to "日本語",
         )
         AlertDialog(
             onDismissRequest = { showLanguages = false },
@@ -1723,6 +1735,7 @@ private fun SettingsSwitchRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsChoiceRow(
     label: String,
@@ -1732,7 +1745,10 @@ private fun SettingsChoiceRow(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             options.forEach { (key, text) ->
                 FilterChip(
                     selected = selected == key,
@@ -1817,21 +1833,7 @@ internal fun languageLabel(tag: String, context: Context): String = when (tag) {
     "" -> context.getString(R.string.language_system)
     "en" -> "English"
     "zh-CN" -> "简体中文"
-    "zh-TW" -> "繁體中文"
-    "ja" -> "日本語"
     else -> tag
-}
-
-internal fun formatBytes(bytes: Long): String {
-    if (bytes < 1024) return "$bytes B"
-    val units = arrayOf("KB", "MB", "GB", "TB")
-    var value = bytes.toDouble()
-    var index = -1
-    while (value >= 1024 && index < units.lastIndex) {
-        value /= 1024
-        index++
-    }
-    return String.format(Locale.US, if (value >= 100 || index == 0) "%.0f %s" else "%.1f %s", value, units[index])
 }
 
 

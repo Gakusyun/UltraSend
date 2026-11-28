@@ -30,6 +30,7 @@
     <string name="snack_link_copied">链接已复制</string>
     <string name="snack_web_share_failed">无法启动浏览器分享</string>
     <string name="snack_nothing_to_send">没有可发送的文件</string>
+    <string name="snack_files_truncated">仅添加了前 %1$d 个文件</string>
 
     <string name="send_to_title">发送到</string>
     <string name="add_device_title">通过 IP 添加设备</string>

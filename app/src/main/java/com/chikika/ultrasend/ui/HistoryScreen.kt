@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import com.chikika.ultrasend.R
 import com.chikika.ultrasend.data.HistoryEntry
 import com.chikika.ultrasend.data.HistoryFile
+import com.chikika.ultrasend.data.HistoryStatus
+import com.chikika.ultrasend.util.formatBytes
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -227,7 +229,7 @@ private fun HistoryRow(entry: HistoryEntry, time: String, onClick: () -> Unit) {
                 Text(
                     historyStatus(entry),
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (entry.status == "completed") {
+                    color = if (entry.statusKind == HistoryStatus.COMPLETED) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.error
@@ -288,7 +290,7 @@ private fun HistoryDetailDialog(entry: HistoryEntry, onDismiss: () -> Unit, onOp
                 Text(
                     historyStatus(entry),
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (entry.status == "completed") {
+                    color = if (entry.statusKind == HistoryStatus.COMPLETED) {
                         MaterialTheme.colorScheme.primary
                     } else {
                         MaterialTheme.colorScheme.error
@@ -303,9 +305,9 @@ private fun HistoryDetailDialog(entry: HistoryEntry, onDismiss: () -> Unit, onOp
 }
 
 @Composable
-private fun historyStatus(entry: HistoryEntry): String = when (entry.status) {
-    "completed" -> stringResource(R.string.history_status_completed)
-    "declined" -> stringResource(R.string.transfer_declined)
-    "cancelled" -> stringResource(R.string.transfer_cancelled)
-    else -> stringResource(R.string.transfer_failed)
+private fun historyStatus(entry: HistoryEntry): String = when (entry.statusKind) {
+    HistoryStatus.COMPLETED -> stringResource(R.string.history_status_completed)
+    HistoryStatus.DECLINED -> stringResource(R.string.transfer_declined)
+    HistoryStatus.CANCELLED -> stringResource(R.string.transfer_cancelled)
+    HistoryStatus.FAILED -> stringResource(R.string.transfer_failed)
 }
