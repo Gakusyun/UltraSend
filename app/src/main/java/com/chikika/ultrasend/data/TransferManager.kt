@@ -580,6 +580,9 @@ class TransferManager(
     fun reportBrowserProgress(handle: String, bytes: Long) {
         val upload = browserUploads[handle] ?: return
         updateFile(upload.transferId, upload.file.id) { it.copy(progress = bytes) }
+        val totalDone = _transfers.value.firstOrNull { it.id == upload.transferId }
+            ?.files?.sumOf { it.progress } ?: bytes
+        trackSpeed(upload.transferId, totalDone)
     }
 
     fun finishBrowserUpload(handle: String, success: Boolean): Boolean {

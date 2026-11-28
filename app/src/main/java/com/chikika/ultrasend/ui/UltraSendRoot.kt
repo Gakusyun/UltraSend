@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -19,7 +20,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -253,13 +256,23 @@ fun UltraSendRoot() {
         showHistory -> Screen.History
         else -> Screen.Home
     }
+    // Shared-axis style transition: the new screen is on screen from the first
+    // frame (it slides in), so taps feel instant while the motion stays smooth.
     AnimatedContent(
         targetState = screen,
         transitionSpec = {
-            (
-                fadeIn(animationSpec = tween(220, delayMillis = 30)) +
-                    slideInVertically(animationSpec = tween(220)) { it / 28 }
-                ) togetherWith fadeOut(animationSpec = tween(120))
+            val forward = targetState.ordinal > initialState.ordinal
+            val enter = if (forward) {
+                slideInHorizontally(animationSpec = tween(260)) { it / 3 }
+            } else {
+                slideInHorizontally(animationSpec = tween(260)) { -it / 3 }
+            } + fadeIn(animationSpec = tween(220))
+            val exit = if (forward) {
+                slideOutHorizontally(animationSpec = tween(220)) { -it / 6 }
+            } else {
+                slideOutHorizontally(animationSpec = tween(220)) { it / 6 }
+            } + fadeOut(animationSpec = tween(180))
+            enter togetherWith exit
         },
         label = "screen",
     ) { target ->
@@ -661,7 +674,7 @@ private fun HomeScreen(
             }
 
             if (peers.isEmpty()) {
-                item { EmptyDevices(searchTick) }
+                item { EmptyDevices() }
             } else {
                 val sorted = peers.sortedWith(
                     compareByDescending<PeerDevice> { it.fingerprint.uppercase() in favorites }
@@ -833,36 +846,14 @@ private fun SectionHeader(title: String, count: Int, onRefresh: (() -> Unit)?) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun EmptyDevices(searchTick: Int) {
-    // The expressive loading indicator is a continuous animation that costs a
-    // lot of CPU on this device, so it only plays briefly after a search.
-    var animate by remember(searchTick) { mutableStateOf(true) }
-    LaunchedEffect(searchTick) {
-        delay(5_000)
-        animate = false
-    }
+private fun EmptyDevices() {
     Column(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (animate) {
-            LoadingIndicator(modifier = Modifier.size(56.dp))
-        } else {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.size(56.dp),
-            ) {
-                Icon(
-                    Icons.Rounded.Wifi,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
-                )
-            }
-        }
+        LoadingIndicator(modifier = Modifier.size(56.dp))
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.empty_devices_title), style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(4.dp))
