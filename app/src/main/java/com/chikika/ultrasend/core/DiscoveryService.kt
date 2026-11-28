@@ -39,6 +39,9 @@ class DiscoveryService(
     @Volatile
     private var running = false
 
+    @Volatile
+    private var announceJob: Job? = null
+
     private val lastRegister = HashMap<String, Long>()
 
     fun start() {
@@ -51,7 +54,7 @@ class DiscoveryService(
         }
         running = true
         receiveJob = scope.launch { receiveLoop(net) }
-        scope.launch {
+        announceJob = scope.launch {
             while (isActive) {
                 announce()
                 delay(ANNOUNCE_INTERVAL_MS)
@@ -162,11 +165,11 @@ class DiscoveryService(
     fun stop() {
         running = false
         receiveJob?.cancel()
+        announceJob?.cancel()
         socket?.close()
         socket = null
         multicastLock?.release()
         multicastLock = null
-        scope.cancel()
     }
 
     private fun RegisterDto.toMulticast() = MulticastMessageDto(

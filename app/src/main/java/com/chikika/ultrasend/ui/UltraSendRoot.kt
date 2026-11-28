@@ -8,6 +8,13 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -132,6 +139,8 @@ import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+private enum class Screen { Home, Settings, History }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UltraSendRoot() {
@@ -196,10 +205,6 @@ fun UltraSendRoot() {
         if (webShare != null) showWebShare = true
     }
 
-    LaunchedEffect(webReceive?.url) {
-        if (webReceive != null) showWebReceive = true
-    }
-
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val picked = uris.take(20)
         if (picked.isEmpty()) return@rememberLauncherForActivityResult
@@ -221,68 +226,95 @@ fun UltraSendRoot() {
         }
     }
 
-    if (showSettings) {
-        BackHandler { showSettings = false }
-        SettingsScreen(
-            alias = alias,
-            pin = pin,
-            quickSave = quickSave,
-            fingerprint = container.identity.fingerprint,
-            port = serverState.port,
-            onBack = { showSettings = false },
-            onAliasChange = container.settings::setAlias,
-            onPinChange = container.settings::setPin,
-            onQuickSaveChange = container.settings::setQuickSave,
-        )
-    } else if (showHistory) {
-        BackHandler { showHistory = false }
-        HistoryScreen(
-            entries = history,
-            onBack = { showHistory = false },
-            onClear = { container.history.clear() },
-            onOpenFile = ::openHistoryFile,
-        )
-    } else {
-        HomeScreen(
-            alias = alias,
-            peers = peers,
-            transfers = transfers,
-            serverState = serverState,
-            webShare = webShare,
-            onOpenSettings = { showSettings = true },
-            onRefresh = {
-                container.announce()
-                scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.snack_searching)) }
-            },
-            onPickFiles = {
-                targetPeer = null
-                pickMode = PickMode.PEER
-                picker.launch(arrayOf("*/*"))
-            },
-            onPickForBrowser = {
-                targetPeer = null
-                pickMode = PickMode.WEB
-                picker.launch(arrayOf("*/*"))
-            },
-            onSendToPeer = { peer ->
-                targetPeer = peer
-                picker.launch(arrayOf("*/*"))
-            },
-            onShowTransfer = { selectedTransferId = it },
-            onCancelTransfer = container::cancelTransfer,
-            onAddDevice = { showAddDialog = true },
-            onShowWebShare = { showWebShare = true },
-            onReceiveViaLink = {
-                if (webReceive == null) {
-                    container.startWebReceive()
-                } else {
-                    showWebReceive = true
-                }
-            },
-            webReceiveActive = webReceive != null,
-            onOpenHistory = { showHistory = true },
-            snackbarHostState = snackbarHostState,
-        )
+    val screen = when {
+        showSettings -> Screen.Settings
+        showHistory -> Screen.History
+        else -> Screen.Home
+    }
+    AnimatedContent(
+        targetState = screen,
+        transitionSpec = {
+            (
+                fadeIn(animationSpec = tween(240, delayMillis = 40)) +
+                    scaleIn(initialScale = 0.94f, animationSpec = tween(240))
+                ) togetherWith fadeOut(animationSpec = tween(120))
+        },
+        label = "screen",
+    ) { target ->
+        when (target) {
+            Screen.Settings -> {
+                BackHandler { showSettings = false }
+                SettingsScreen(
+                    alias = alias,
+                    pin = pin,
+                    quickSave = quickSave,
+                    fingerprint = container.identity.fingerprint,
+                    port = serverState.port,
+                    serverRunning = serverState.running,
+                    onBack = { showSettings = false },
+                    onAliasChange = container.settings::setAlias,
+                    onTogglePin = { enabled ->
+                        if (enabled) container.settings.enablePin() else container.settings.disablePin()
+                    },
+                    onQuickSaveChange = container.settings::setQuickSave,
+                    onToggleService = { running ->
+                        if (running) {
+                            container.start()
+                            ContextCompat.startForegroundService(
+                                context,
+                                Intent(context, com.chikika.ultrasend.service.UltraSendService::class.java),
+                            )
+                        } else {
+                            container.stop()
+                            context.stopService(Intent(context, com.chikika.ultrasend.service.UltraSendService::class.java))
+                        }
+                    },
+                )
+            }
+            Screen.History -> {
+                BackHandler { showHistory = false }
+                HistoryScreen(
+                    entries = history,
+                    onBack = { showHistory = false },
+                    onClear = { container.history.clear() },
+                    onOpenFile = ::openHistoryFile,
+                )
+            }
+            Screen.Home -> HomeScreen(
+                alias = alias,
+                peers = peers,
+                transfers = transfers,
+                serverState = serverState,
+                webShare = webShare,
+                onOpenSettings = { showSettings = true },
+                onRefresh = {
+                    container.announce()
+                    scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.snack_searching)) }
+                },
+                onPickFiles = {
+                    targetPeer = null
+                    pickMode = PickMode.PEER
+                    picker.launch(arrayOf("*/*"))
+                },
+                onPickForBrowser = {
+                    targetPeer = null
+                    pickMode = PickMode.WEB
+                    picker.launch(arrayOf("*/*"))
+                },
+                onSendToPeer = { peer ->
+                    targetPeer = peer
+                    picker.launch(arrayOf("*/*"))
+                },
+                onShowTransfer = { selectedTransferId = it },
+                onCancelTransfer = container::cancelTransfer,
+                onAddDevice = { showAddDialog = true },
+                onShowWebShare = { showWebShare = true },
+                onReceiveViaLink = { showWebReceive = true },
+                webReceiveActive = webReceive != null,
+                onOpenHistory = { showHistory = true },
+                snackbarHostState = snackbarHostState,
+            )
+        }
     }
 
     if (showAddDialog) {
@@ -428,16 +460,18 @@ fun UltraSendRoot() {
         }
     }
 
-    if (showWebReceive && webReceive != null) {
+    if (showWebReceive) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { showWebReceive = false },
             sheetState = sheetState,
         ) {
             WebReceiveContent(
-                state = webReceive!!,
+                state = webReceive,
                 autoAccept = autoAcceptBrowser,
+                pinEnabled = pin.isNotEmpty(),
                 onAutoAcceptChange = container.settings::setAutoAcceptBrowser,
+                onStart = { container.startWebReceive() },
                 onCopy = { url ->
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("UltraSend", url))
@@ -564,10 +598,6 @@ private fun HomeScreen(
                 StatusCard(alias = alias, serverState = serverState)
             }
 
-            item {
-                StatsRow(deviceCount = peers.size, transferCount = transfers.size)
-            }
-
             if (webShare != null) {
                 item {
                     WebShareBanner(webShare = webShare, onClick = onShowWebShare)
@@ -582,7 +612,7 @@ private fun HomeScreen(
                 SectionHeader(
                     title = stringResource(R.string.section_devices),
                     count = peers.size,
-                    onRefresh = onRefresh,
+                    onRefresh = null,
                 )
             }
 
@@ -663,105 +693,39 @@ private fun HomeHeader(
 }
 
 @Composable
-private fun StatsRow(deviceCount: Int, transferCount: Int) {
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        StatCard(value = deviceCount, label = stringResource(R.string.stat_devices), modifier = Modifier.weight(1f))
-        StatCard(value = transferCount, label = stringResource(R.string.stat_transfers), modifier = Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun StatCard(value: Int, label: String, modifier: Modifier = Modifier) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = RoundedCornerShape(26.dp),
-        modifier = modifier,
-    ) {
-        Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
-            Text(
-                value.toString(),
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.W800,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
 private fun StatusCard(alias: String, serverState: ServerState) {
     val colors = MaterialTheme.colorScheme
-    Box(
+    Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(32.dp))
             .background(colors.primaryContainer)
+            .padding(horizontal = 24.dp, vertical = 20.dp)
     ) {
-        Canvas(
-            Modifier
-                .align(Alignment.TopEnd)
-                .size(220.dp)
-        ) {
-            val center = Offset(size.width * 0.62f, size.height * 0.38f)
-            val ring = colors.onPrimaryContainer.copy(alpha = 0.10f)
-            drawCircle(color = ring, radius = size.minDimension * 0.48f, center = center, style = Stroke(2.dp.toPx()))
-            drawCircle(color = ring, radius = size.minDimension * 0.32f, center = center, style = Stroke(2.dp.toPx()))
-            drawCircle(color = colors.onPrimaryContainer.copy(alpha = 0.08f), radius = size.minDimension * 0.14f, center = center)
-            drawCircle(
-                color = ring,
-                radius = size.minDimension * 0.42f,
-                center = center,
-                style = Stroke(
-                    width = 2.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 14f)),
-                ),
-            )
-        }
-        Column(Modifier.padding(24.dp)) {
-            Surface(
-                color = colors.onPrimaryContainer.copy(alpha = 0.10f),
-                shape = RoundedCornerShape(12.dp),
-            ) {
-                Text(
-                    stringResource(R.string.stat_lan),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                )
-            }
-            Spacer(Modifier.height(28.dp))
+        Text(
+            alias,
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.W800,
+            letterSpacing = (-0.5).sp,
+            color = colors.onPrimaryContainer,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (serverState.running) {
+                stringResource(R.string.status_ready)
+            } else {
+                serverState.error ?: stringResource(R.string.status_offline)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onPrimaryContainer.copy(alpha = 0.72f),
+        )
+        if (serverState.addresses.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
             Text(
-                alias,
-                style = MaterialTheme.typography.headlineLarge,
-                fontWeight = FontWeight.W800,
-                letterSpacing = (-0.5).sp,
-                color = colors.onPrimaryContainer,
+                serverState.addresses.joinToString("  ·  ") { "$it:${serverState.port}" },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onPrimaryContainer.copy(alpha = 0.62f),
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                if (serverState.running) {
-                    stringResource(R.string.status_ready)
-                } else {
-                    serverState.error ?: stringResource(R.string.status_offline)
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onPrimaryContainer.copy(alpha = 0.72f),
-            )
-            if (serverState.addresses.isNotEmpty()) {
-                Spacer(Modifier.height(20.dp))
-                Text(
-                    serverState.addresses.joinToString("  ·  ") { "$it:${serverState.port}" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onPrimaryContainer.copy(alpha = 0.62f),
-                )
-            }
         }
     }
 }
@@ -907,6 +871,11 @@ private fun DeviceAvatar(peer: PeerDevice) {
 private fun TransferRow(transfer: TransferSession, onClick: () -> Unit, onCancel: () -> Unit) {
     val total = transfer.files.sumOf { it.size }.coerceAtLeast(1)
     val done = transfer.files.sumOf { it.progress }.coerceAtMost(total)
+    val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = done.toFloat() / total.toFloat(),
+        animationSpec = androidx.compose.animation.core.tween(420),
+        label = "transferProgress",
+    )
     val active = transfer.status == TransferStatus.ACTIVE || transfer.status == TransferStatus.PREPARING ||
         transfer.status == TransferStatus.WAITING || transfer.status == TransferStatus.WAITING_PIN
     val statusIcon = when (transfer.status) {
@@ -955,12 +924,12 @@ private fun TransferRow(transfer: TransferSession, onClick: () -> Unit, onCancel
                 Spacer(Modifier.height(10.dp))
                 if (active) {
                     LinearWavyProgressIndicator(
-                        progress = { done.toFloat() / total.toFloat() },
+                        progress = { animatedProgress },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
                     LinearProgressIndicator(
-                        progress = { done.toFloat() / total.toFloat() },
+                        progress = { animatedProgress },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -1360,13 +1329,14 @@ private fun SettingsScreen(
     quickSave: Boolean,
     fingerprint: String,
     port: Int,
+    serverRunning: Boolean,
     onBack: () -> Unit,
     onAliasChange: (String) -> Unit,
-    onPinChange: (String) -> Unit,
+    onTogglePin: (Boolean) -> Unit,
     onQuickSaveChange: (Boolean) -> Unit,
+    onToggleService: (Boolean) -> Unit,
 ) {
     var aliasDraft by rememberSaveable(alias) { mutableStateOf(alias) }
-    var pinDraft by rememberSaveable(pin) { mutableStateOf(pin) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
 
@@ -1445,21 +1415,32 @@ private fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    Text(
-                        stringResource(R.string.settings_pin_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = pinDraft,
-                        onValueChange = { pinDraft = it.filter(Char::isDigit).take(6) },
-                        label = { Text(stringResource(R.string.settings_pin_hint)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedButton(onClick = { onPinChange(pinDraft) }) {
-                        Text(stringResource(R.string.action_save_pin))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_pin_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = pin.isNotEmpty(),
+                            onCheckedChange = { if (it) onTogglePin(true) else onTogglePin(false) },
+                        )
+                    }
+                    if (pin.isNotEmpty()) {
+                        Text(
+                            pin,
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.W800,
+                            letterSpacing = 6.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        )
+                        Text(
+                            stringResource(R.string.settings_pin_session_note),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -1471,6 +1452,18 @@ private fun SettingsScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_service), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(R.string.settings_service_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = serverRunning, onCheckedChange = onToggleService)
+                    }
+                    HorizontalDivider()
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.settings_auto_save), style = MaterialTheme.typography.bodyLarge)

@@ -17,10 +17,12 @@ import com.chikika.ultrasend.data.HistoryRepository
 import com.chikika.ultrasend.data.SettingsRepository
 import com.chikika.ultrasend.data.TransferDirection
 import com.chikika.ultrasend.data.TransferManager
+import com.chikika.ultrasend.data.TransferNotifier
 import com.chikika.ultrasend.data.TransferStatus
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,6 +67,7 @@ class AppContainer(context: Context) {
     val identity: DeviceIdentity = IdentityStore.loadOrCreate(context.filesDir)
     val settings = SettingsRepository(context)
     val history = HistoryRepository(context)
+    private val transferNotifier = TransferNotifier(appContext)
     val client = PeerClient(identity)
 
     private val _peers = MutableStateFlow<List<PeerDevice>>(emptyList())
@@ -113,6 +116,8 @@ class AppContainer(context: Context) {
     @Volatile
     private var started = false
 
+    private var monitorJob: Job? = null
+
     fun localInfo(): RegisterDto = RegisterDto(
         alias = settings.alias.value,
         version = PROTOCOL_VERSION,
@@ -125,8 +130,14 @@ class AppContainer(context: Context) {
     )
 
     fun start() {
-        if (started) return
-        started = true
+        synchronized(this) {
+            if (started) return
+            started = true
+        }
+        scope.launch { startInternal() }
+    }
+
+    private fun startInternal() {
         try {
             port = server.start()
             _serverState.value = ServerState(
@@ -140,13 +151,39 @@ class AppContainer(context: Context) {
         }
         scope.launch {
             while (isActive) {
-                delay(60_000)
+                delay(10_000)
                 prunePeers()
+            }
+        }
+        if (monitorJob == null) {
+            monitorJob = scope.launch {
+                transfers.transfers.collect { transferNotifier.update(it) }
             }
         }
     }
 
-    fun announce() = discovery.announce()
+    fun announce() {
+        scope.launch { discovery.announce() }
+    }
+
+    /** Stops every listener; the container can be started again later. */
+    fun stop() {
+        synchronized(this) {
+            if (!started) return
+            started = false
+        }
+        scope.launch { stopInternal() }
+    }
+
+    private fun stopInternal() {
+        runCatching { discovery.stop() }
+        runCatching { server.stop() }
+        stopWebShareInternal()
+        stopWebReceiveInternal()
+        _peers.value = emptyList()
+        _serverState.value = ServerState(running = false)
+        transferNotifier.clear()
+    }
 
     /** Adds a device by IP, bypassing multicast discovery. */
     fun addDevice(host: String, port: Int, onDone: (Boolean) -> Unit) {
@@ -210,6 +247,7 @@ class AppContainer(context: Context) {
         }
         scope.launch {
             stopWebShareInternal()
+            stopWebReceiveInternal()
             val files = uris.mapNotNull { uri ->
                 val (name, size) = runCatching { client.fileMetadata(appContext.contentResolver, uri) }
                     .getOrNull() ?: return@mapNotNull null
@@ -307,6 +345,7 @@ class AppContainer(context: Context) {
     fun startWebReceive() {
         scope.launch {
             stopWebReceiveInternal()
+            stopWebShareInternal()
             val server = WebReceiveServer(
                 context = appContext,
                 alias = settings.alias.value,
@@ -367,7 +406,7 @@ class AppContainer(context: Context) {
     fun localAddresses(): List<String> = localAddressesStatic()
 
     companion object {
-        private const val PEER_TTL_MS = 5 * 60_000L
+        private const val PEER_TTL_MS = 40_000L
         private const val BROWSER_APPROVAL_TIMEOUT_MS = 60_000L
 
         fun localAddressesStatic(): List<String> {

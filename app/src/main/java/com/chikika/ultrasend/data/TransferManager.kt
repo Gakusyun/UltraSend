@@ -241,6 +241,8 @@ class TransferManager(
                 }
             )
         }
+        // A PIN only guards one incoming session.
+        settings.refreshPin()
     }
 
     override fun onRegister(peer: PeerDevice) = onPeer(peer)
@@ -568,6 +570,7 @@ class TransferManager(
                 error = if (success) null else TransferError.TRANSFER_FAILED,
             )
         }
+        if (success) settings.refreshPin()
         return success
     }
 

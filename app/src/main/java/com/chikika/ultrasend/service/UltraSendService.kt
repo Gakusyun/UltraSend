@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import com.chikika.ultrasend.MainActivity
 import com.chikika.ultrasend.R
 import com.chikika.ultrasend.UltraSendApp
+import com.chikika.ultrasend.data.TransferActionReceiver
 
 /**
  * Keeps the discovery server and transfers alive while the app is not in the
@@ -47,6 +48,17 @@ class UltraSendService : Service() {
                     Intent(this, MainActivity::class.java),
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
+            )
+            .addAction(
+                0,
+                getString(R.string.service_stop),
+                PendingIntent.getBroadcast(
+                    this,
+                    1,
+                    Intent(this, TransferActionReceiver::class.java)
+                        .setAction(TransferActionReceiver.ACTION_STOP_SERVICE),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
             )
             .build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

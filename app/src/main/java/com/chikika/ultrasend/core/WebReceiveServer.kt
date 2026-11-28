@@ -45,6 +45,7 @@ class WebReceiveServer(
         val size: Long,
         val received: Long,
         val state: State,
+        val owner: String,
         val time: Long = System.currentTimeMillis(),
     ) {
         enum class State { UPLOADING, DONE, FAILED, REJECTED }
@@ -176,7 +177,7 @@ class WebReceiveServer(
                             else -> respondHtml(output, 403, pinHtml(context.getString(R.string.web_pair_invalid)), cookie)
                         }
                     }
-                    method == "GET" && path == "/received" -> respondJson(output, receivedJson(), cookie)
+                    method == "GET" && path == "/received" -> respondJson(output, receivedJson(clientId), cookie)
                     method == "POST" && path == "/upload" -> {
                         if (!unlocked) {
                             respondEmpty(output, 401)
@@ -209,7 +210,7 @@ class WebReceiveServer(
         }
         val id = UUID.randomUUID().toString()
         val request = UploadRequest(id, name, length, headers["user-agent"].orEmpty())
-        received[id] = ReceivedFile(id, name, length, 0, ReceivedFile.State.UPLOADING)
+        received[id] = ReceivedFile(id, name, length, 0, ReceivedFile.State.UPLOADING, clientId)
         val handle = sink.requestUploadSync(request)
         if (handle == null) {
             received[id] = received[id]!!.copy(state = ReceivedFile.State.REJECTED)
@@ -222,39 +223,45 @@ class WebReceiveServer(
             return
         }
         var read = 0L
+        var complete = false
         val buffer = ByteArray(64 * 1024)
         var lastReport = 0L
-        while (read < length) {
-            val chunk = input.read(buffer, 0, minOf(buffer.size.toLong(), length - read).toInt())
-            if (chunk < 0) break
-            if (!sink.write(handle, buffer, chunk)) {
-                sink.finish(handle, false)
-                received[id] = received[id]!!.copy(state = ReceivedFile.State.FAILED)
-                respondJson(output, "{\"ok\":false,\"error\":\"write\"}", status = 500)
-                return
+        try {
+            while (read < length) {
+                val chunk = input.read(buffer, 0, minOf(buffer.size.toLong(), length - read).toInt())
+                if (chunk < 0) break
+                if (!sink.write(handle, buffer, chunk)) break
+                read += chunk
+                if (read - lastReport >= PROGRESS_STEP || read >= length) {
+                    lastReport = read
+                    sink.progress(handle, read)
+                    received[id] = received[id]!!.copy(received = read)
+                }
             }
-            read += chunk
-            if (read - lastReport >= PROGRESS_STEP || read >= length) {
-                lastReport = read
-                sink.progress(handle, read)
-                received[id] = received[id]!!.copy(received = read)
-            }
+            complete = read == length
+        } catch (e: Exception) {
+            Log.d(TAG, "upload interrupted after $read/$length bytes: ${e.message}")
+        } finally {
+            val ok = sink.finish(handle, complete)
+            received[id] = received[id]!!.copy(
+                received = read,
+                state = if (ok) ReceivedFile.State.DONE else ReceivedFile.State.FAILED,
+            )
+            Log.i(TAG, "browser upload ${if (ok) "ok" else "failed"}: $name ($read/$length) from $clientId")
         }
-        val ok = read == length && sink.finish(handle, true)
-        received[id] = received[id]!!.copy(
-            received = read,
-            state = if (ok) ReceivedFile.State.DONE else ReceivedFile.State.FAILED,
-        )
-        if (ok) {
+        if (complete) {
+            // The PIN guards a single upload; force a fresh code next time.
+            authorized.clear()
+            attempts.clear()
             respondJson(output, "{\"ok\":true,\"id\":\"$id\"}")
         } else {
             respondJson(output, "{\"ok\":false,\"error\":\"incomplete\"}", status = 500)
         }
-        Log.i(TAG, "browser upload ${if (ok) "ok" else "failed"}: $name ($read/$length) from $clientId")
     }
 
-    private fun receivedJson(): String {
-        val items = received.values.sortedByDescending { it.time }
+    /** Only files uploaded by this browser; past transfers stay private. */
+    private fun receivedJson(clientId: String): String {
+        val items = received.values.filter { it.owner == clientId }.sortedByDescending { it.time }
         val body = items.joinToString(",") { file ->
             "{\"id\":\"${file.id}\",\"name\":\"${jsonEscape(file.name)}\",\"size\":${file.size}," +
                 "\"received\":${file.received},\"state\":\"${file.state.name.lowercase()}\"}"

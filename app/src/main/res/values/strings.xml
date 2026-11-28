@@ -86,7 +86,7 @@
     <string name="settings_version">%1$s · v%2$s</string>
     <string name="settings_fingerprint">Certificate fingerprint</string>
     <string name="settings_pin_title">Receive PIN</string>
-    <string name="settings_pin_desc">When set, senders must enter this PIN before sending files. Leave empty to disable.</string>
+    <string name="settings_pin_desc">Generates a one-time PIN for the next receive. Senders must enter it before sending.</string>
     <string name="settings_pin_hint">6-digit PIN</string>
     <string name="settings_receive">Receiving</string>
     <string name="settings_auto_save">Auto-save</string>
@@ -97,17 +97,17 @@
     <string name="file_chooser_title">Open with</string>
     <string name="no_app_for_file">No app can open this file</string>
 
-    <string name="web_share_title">Receive in browser</string>
-    <string name="web_share_desc">No app needed. Open this address in a browser on the same Wi-Fi.</string>
+    <string name="web_share_title">Send via link</string>
+    <string name="web_share_desc">No app needed. Others open this address in a browser to download the files.</string>
     <string name="web_share_copy">Copy link</string>
     <string name="web_share_stop">Stop sharing</string>
-    <string name="web_share_banner">Browser sharing active</string>
+    <string name="web_share_banner">Link sharing active</string>
     <string name="web_share_banner_desc">Tap to show the link</string>
-    <string name="web_share_entry">Browser receive</string>
-    <string name="web_share_entry_desc">Others can download with a browser, no app needed</string>
+    <string name="web_share_entry">Send via link</string>
+    <string name="web_share_entry_desc">Others download with a browser, no app needed</string>
     <string name="web_share_ready">Browser sharing ready</string>
     <string name="web_share_no_wifi">Not connected to Wi-Fi; the link may be unreachable.</string>
-    <string name="web_share_page_title">UltraSend · Receive files</string>
+    <string name="web_share_page_title">UltraSend · Download files</string>
     <string name="web_share_page_heading">Files shared from %1$s</string>
     <string name="web_share_page_hint">Tap a file to download it. Keep UltraSend open on the sending device.</string>
     <string name="web_share_page_footer">Sent with UltraSend</string>
@@ -199,4 +199,17 @@
         <item quantity="one">%1$d file</item>
         <item quantity="other">%1$d files</item>
     </plurals>
+
+    <string name="notif_channel_transfers">Transfer progress</string>
+    <string name="notif_transfer_sending">Sending files</string>
+    <string name="notif_transfer_receiving">Receiving files</string>
+    <string name="notif_transfer_mixed">Transferring files</string>
+    <string name="notif_transfer_progress">%1$s of %2$s · %3$d%%</string>
+    <string name="service_stop">Stop receiving</string>
+    <string name="settings_service">Receive service</string>
+    <string name="settings_service_desc">Listen on the network and accept files</string>
+
+    <string name="settings_pin_session_note">Valid for one transfer only and never saved to disk.</string>
+
+    <string name="web_receive_start">Start receiving</string>
 </resources>

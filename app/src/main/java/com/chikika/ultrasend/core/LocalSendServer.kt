@@ -116,6 +116,13 @@ class LocalSendServer(
         return port
     }
 
+    fun stop() {
+        isRunning = false
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+        Log.i(TAG, "Server stopped")
+    }
+
     /**
      * Frees sessions whose sender vanished. A killed sender leaves no one to
      * upload the accepted files, and LocalSend only allows one session.

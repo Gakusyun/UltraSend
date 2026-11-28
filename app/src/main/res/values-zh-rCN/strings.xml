@@ -86,7 +86,7 @@
     <string name="settings_version">%1$s · v%2$s</string>
     <string name="settings_fingerprint">证书指纹</string>
     <string name="settings_pin_title">接收 PIN</string>
-    <string name="settings_pin_desc">设置后，发送方需要输入 PIN 才能向你发送文件。留空表示不启用。</string>
+    <string name="settings_pin_desc">为下一次接收生成一次性 PIN，发送方需要输入后才能发送。</string>
     <string name="settings_pin_hint">6 位数字 PIN</string>
     <string name="settings_receive">接收</string>
     <string name="settings_auto_save">自动保存</string>
@@ -97,17 +97,17 @@
     <string name="file_chooser_title">打开方式</string>
     <string name="no_app_for_file">没有可以打开此文件的应用</string>
 
-    <string name="web_share_title">浏览器接收</string>
-    <string name="web_share_desc">无需安装应用。请在同一 Wi-Fi 下用浏览器打开以下地址。</string>
+    <string name="web_share_title">通过链接发送</string>
+    <string name="web_share_desc">无需安装应用，对方用浏览器打开以下地址即可下载。</string>
     <string name="web_share_copy">复制链接</string>
     <string name="web_share_stop">停止分享</string>
-    <string name="web_share_banner">浏览器分享进行中</string>
+    <string name="web_share_banner">链接发送中</string>
     <string name="web_share_banner_desc">点击查看链接</string>
-    <string name="web_share_entry">浏览器接收</string>
+    <string name="web_share_entry">通过链接发送</string>
     <string name="web_share_entry_desc">对方用浏览器即可下载，无需安装应用</string>
     <string name="web_share_ready">浏览器分享已就绪</string>
     <string name="web_share_no_wifi">未连接 Wi-Fi，链接可能无法访问。</string>
-    <string name="web_share_page_title">UltraSend · 接收文件</string>
+    <string name="web_share_page_title">UltraSend · 下载文件</string>
     <string name="web_share_page_heading">来自 %1$s 的文件</string>
     <string name="web_share_page_hint">点击文件即可下载。请保持发送端 UltraSend 开启。</string>
     <string name="web_share_page_footer">由 UltraSend 发送</string>
@@ -195,4 +195,17 @@
     <plurals name="history_file_count">
         <item quantity="other">%1$d 个文件</item>
     </plurals>
+
+    <string name="notif_channel_transfers">传输进度</string>
+    <string name="notif_transfer_sending">正在发送文件</string>
+    <string name="notif_transfer_receiving">正在接收文件</string>
+    <string name="notif_transfer_mixed">正在传输文件</string>
+    <string name="notif_transfer_progress">%1$s / %2$s · %3$d%%</string>
+    <string name="service_stop">停止接收</string>
+    <string name="settings_service">接收服务</string>
+    <string name="settings_service_desc">在局域网中监听并接收文件</string>
+
+    <string name="settings_pin_session_note">仅本次传输有效，不会写入任何存储。</string>
+
+    <string name="web_receive_start">开始接收</string>
 </resources>
