@@ -15,6 +15,11 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
-# BouncyCastle
--keep class org.bouncycastle.** { *; }
+# BouncyCastle: only the certificate builder is used directly. No provider is
+# registered, so the rest can be shrunk.
 -dontwarn org.bouncycastle.**
+-keep class org.bouncycastle.cert.jcajce.** { *; }
+-keep class org.bouncycastle.operator.jcajce.** { *; }
+-keep class org.bouncycastle.asn1.x500.** { *; }
+-keep class org.bouncycastle.asn1.x509.** { *; }
+-keep class org.bouncycastle.jce.provider.** { *; }

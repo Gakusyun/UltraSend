@@ -73,6 +73,11 @@ android {
         buildConfig = true
     }
 
+    lint {
+        // Lifecycle's lint detector crashes on this Kotlin/AGP combination.
+        disable += "NullSafeMutableLiveData"
+    }
+
     packaging {
         resources.excludes += setOf(
             "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
@@ -99,7 +104,6 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
-    implementation(libs.google.material)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)

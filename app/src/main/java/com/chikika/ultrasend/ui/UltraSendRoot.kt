@@ -640,7 +640,6 @@ private fun HomeScreen(
         ) {
             item {
                 HomeHeader(
-                    serverState = serverState,
                     onAddDevice = onAddDevice,
                     onRefresh = {
                         searchTick++
@@ -703,7 +702,6 @@ private fun HomeScreen(
 
 @Composable
 private fun HomeHeader(
-    serverState: ServerState,
     onAddDevice: () -> Unit,
     onRefresh: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -721,16 +719,6 @@ private fun HomeHeader(
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.W300,
                 letterSpacing = (-1).sp,
-            )
-            Text(
-                if (serverState.running) {
-                    stringResource(R.string.status_online, serverState.port)
-                } else {
-                    stringResource(R.string.status_offline)
-                },
-                style = MaterialTheme.typography.labelMedium,
-                color = if (serverState.running) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.error,
             )
         }
         IconButton(onClick = onAddDevice) {
@@ -1527,18 +1515,8 @@ private fun SettingsScreen(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedButton(onClick = { onSaveDevice(aliasDraft, modelDraft) }) {
-                        Text(stringResource(R.string.action_save_name))
-                    }
-                    Text(
-                        stringResource(R.string.settings_version, context.packageName, BuildConfig.VERSION_NAME),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                OutlinedButton(onClick = { onSaveDevice(aliasDraft, modelDraft) }) {
+                    Text(stringResource(R.string.action_save_name))
                 }
                 SettingsChoiceRow(
                     label = stringResource(R.string.settings_device_type),
@@ -1589,17 +1567,7 @@ private fun SettingsScreen(
                         letterSpacing = 6.sp,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     )
-                    Text(
-                        stringResource(R.string.settings_pin_session_note),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
-                Text(
-                    stringResource(R.string.settings_protocol, port),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
             SettingsCard(title = stringResource(R.string.settings_appearance)) {
@@ -1645,6 +1613,17 @@ private fun SettingsScreen(
             }
 
             SettingsCard(title = stringResource(R.string.settings_about)) {
+                Text(
+                    stringResource(R.string.settings_version, context.packageName, BuildConfig.VERSION_NAME),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    stringResource(R.string.settings_protocol, port),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                HorizontalDivider()
                 Text(
                     stringResource(R.string.settings_fingerprint),
                     style = MaterialTheme.typography.labelLarge,
