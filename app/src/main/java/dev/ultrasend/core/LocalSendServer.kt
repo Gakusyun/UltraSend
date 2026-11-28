@@ -352,8 +352,13 @@ class LocalSendServer(
         var success = false
         try {
             val digest = MessageDigest.getInstance("SHA-256")
+            val bodyStream = when {
+                head.isChunked -> ChunkedInputStream(input)
+                head.contentLength() != null -> FixedLengthInputStream(input, head.contentLength()!!)
+                else -> input
+            }
             var copiedTotal = 0L
-            copyBody(input, target, digest) { copied ->
+            copyBody(bodyStream, target, digest) { copied ->
                 copiedTotal = copied
                 delegate.onUploadProgress(sessionId, fileId, copied)
             }
