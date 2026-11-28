@@ -1,4 +1,4 @@
-package dev.ultrasend.core
+package com.chikika.ultrasend.core
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json

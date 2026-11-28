@@ -1,4 +1,4 @@
-package dev.ultrasend
+package com.chikika.ultrasend
 
 import android.Manifest
 import android.content.Intent
@@ -8,8 +8,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import dev.ultrasend.ui.UltraSendRoot
-import dev.ultrasend.ui.theme.UltraSendTheme
+import com.chikika.ultrasend.ui.UltraSendRoot
+import com.chikika.ultrasend.ui.theme.UltraSendTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -21,7 +21,7 @@ class MainActivity : ComponentActivity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
         }
-        startForegroundService(Intent(this, dev.ultrasend.service.UltraSendService::class.java))
+        startForegroundService(Intent(this, com.chikika.ultrasend.service.UltraSendService::class.java))
 
         setContent {
             UltraSendTheme {

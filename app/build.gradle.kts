@@ -15,11 +15,11 @@ val keystoreProperties = Properties().apply {
 }
 
 android {
-    namespace = "dev.ultrasend"
+    namespace = "com.chikika.ultrasend"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.ultrasend"
+        applicationId = "com.chikika.ultrasend"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -41,6 +41,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Debug and release share the release identity so a debug build can
+            // update an installed release build (and vice versa) in place.
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")

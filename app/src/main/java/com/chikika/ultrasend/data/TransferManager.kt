@@ -1,4 +1,4 @@
-package dev.ultrasend.data
+package com.chikika.ultrasend.data
 
 import android.content.ContentValues
 import android.content.Context
@@ -7,16 +7,16 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
-import dev.ultrasend.core.DeviceIdentity
-import dev.ultrasend.core.FileDto
-import dev.ultrasend.core.IncomingFileRequest
-import dev.ultrasend.core.LocalSendServer
-import dev.ultrasend.core.PeerClient
-import dev.ultrasend.core.PeerDevice
-import dev.ultrasend.core.PrepareResult
-import dev.ultrasend.core.PrepareUploadRequestDto
-import dev.ultrasend.core.RegisterDto
-import dev.ultrasend.core.UploadResult
+import com.chikika.ultrasend.core.DeviceIdentity
+import com.chikika.ultrasend.core.FileDto
+import com.chikika.ultrasend.core.IncomingFileRequest
+import com.chikika.ultrasend.core.LocalSendServer
+import com.chikika.ultrasend.core.PeerClient
+import com.chikika.ultrasend.core.PeerDevice
+import com.chikika.ultrasend.core.PrepareResult
+import com.chikika.ultrasend.core.PrepareUploadRequestDto
+import com.chikika.ultrasend.core.RegisterDto
+import com.chikika.ultrasend.core.UploadResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope

@@ -1,4 +1,4 @@
-package dev.ultrasend.core
+package com.chikika.ultrasend.core
 
 import android.content.Context
 import android.net.wifi.WifiManager

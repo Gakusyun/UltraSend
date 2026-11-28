@@ -7,11 +7,11 @@
 -keepclasseswithmembers class kotlinx.serialization.json.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class dev.ultrasend.**$$serializer { *; }
--keepclassmembers class dev.ultrasend.** {
+-keep,includedescriptorclasses class com.chikika.ultrasend.**$$serializer { *; }
+-keepclassmembers class com.chikika.ultrasend.** {
     *** Companion;
 }
--keepclasseswithmembers class dev.ultrasend.** {
+-keepclasseswithmembers class com.chikika.ultrasend.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
 

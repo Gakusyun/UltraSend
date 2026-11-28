@@ -1,4 +1,4 @@
-package dev.ultrasend.ui
+package com.chikika.ultrasend.ui
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -85,17 +85,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import dev.ultrasend.AppContainer
-import dev.ultrasend.ServerState
-import dev.ultrasend.UltraSendApp
-import dev.ultrasend.data.IncomingPrompt
-import dev.ultrasend.data.TransferDirection
-import dev.ultrasend.data.TransferFile
-import dev.ultrasend.data.TransferFileStatus
-import dev.ultrasend.data.TransferSession
-import dev.ultrasend.data.TransferStatus
-import dev.ultrasend.core.PeerDevice
-import dev.ultrasend.core.sha256Hex
+import com.chikika.ultrasend.AppContainer
+import com.chikika.ultrasend.ServerState
+import com.chikika.ultrasend.UltraSendApp
+import com.chikika.ultrasend.data.IncomingPrompt
+import com.chikika.ultrasend.data.TransferDirection
+import com.chikika.ultrasend.data.TransferFile
+import com.chikika.ultrasend.data.TransferFileStatus
+import com.chikika.ultrasend.data.TransferSession
+import com.chikika.ultrasend.data.TransferStatus
+import com.chikika.ultrasend.core.PeerDevice
+import com.chikika.ultrasend.core.sha256Hex
 import kotlinx.coroutines.launch
 import java.util.Locale
 

@@ -1,4 +1,4 @@
-package dev.ultrasend.service
+package com.chikika.ultrasend.service
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -10,13 +10,13 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import dev.ultrasend.MainActivity
-import dev.ultrasend.R
-import dev.ultrasend.UltraSendApp
+import com.chikika.ultrasend.MainActivity
+import com.chikika.ultrasend.R
+import com.chikika.ultrasend.UltraSendApp
 
 /**
  * Keeps the discovery server and transfers alive while the app is not in the
- * foreground. The actual work lives in [dev.ultrasend.AppContainer].
+ * foreground. The actual work lives in [com.chikika.ultrasend.AppContainer].
  */
 class UltraSendService : Service() {
 

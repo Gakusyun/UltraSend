@@ -1,19 +1,19 @@
-package dev.ultrasend
+package com.chikika.ultrasend
 
 import android.content.Context
 import android.net.ConnectivityManager
 import android.os.Build
-import dev.ultrasend.core.DEFAULT_PORT
-import dev.ultrasend.core.DeviceIdentity
-import dev.ultrasend.core.DiscoveryService
-import dev.ultrasend.core.IdentityStore
-import dev.ultrasend.core.LocalSendServer
-import dev.ultrasend.core.PROTOCOL_VERSION
-import dev.ultrasend.core.PeerClient
-import dev.ultrasend.core.PeerDevice
-import dev.ultrasend.core.RegisterDto
-import dev.ultrasend.data.SettingsRepository
-import dev.ultrasend.data.TransferManager
+import com.chikika.ultrasend.core.DEFAULT_PORT
+import com.chikika.ultrasend.core.DeviceIdentity
+import com.chikika.ultrasend.core.DiscoveryService
+import com.chikika.ultrasend.core.IdentityStore
+import com.chikika.ultrasend.core.LocalSendServer
+import com.chikika.ultrasend.core.PROTOCOL_VERSION
+import com.chikika.ultrasend.core.PeerClient
+import com.chikika.ultrasend.core.PeerDevice
+import com.chikika.ultrasend.core.RegisterDto
+import com.chikika.ultrasend.data.SettingsRepository
+import com.chikika.ultrasend.data.TransferManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -128,9 +128,9 @@ class AppContainer(context: Context) {
     fun cancelTransfer(transferId: String) {
         val session = transfers.transfers.value.firstOrNull { it.id == transferId } ?: return
         when {
-            session.direction == dev.ultrasend.data.TransferDirection.RECEIVE &&
-                session.status == dev.ultrasend.data.TransferStatus.WAITING -> transfers.respondToIncoming(null)
-            session.direction == dev.ultrasend.data.TransferDirection.RECEIVE &&
+            session.direction == com.chikika.ultrasend.data.TransferDirection.RECEIVE &&
+                session.status == com.chikika.ultrasend.data.TransferStatus.WAITING -> transfers.respondToIncoming(null)
+            session.direction == com.chikika.ultrasend.data.TransferDirection.RECEIVE &&
                 session.sessionId != null -> {
                 server.cancelSession(session.sessionId)
                 transfers.markCancelled(transferId)

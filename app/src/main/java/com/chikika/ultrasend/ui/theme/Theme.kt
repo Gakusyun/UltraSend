@@ -1,4 +1,4 @@
-package dev.ultrasend.ui.theme
+package com.chikika.ultrasend.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme

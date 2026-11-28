@@ -1,4 +1,4 @@
-package dev.ultrasend
+package com.chikika.ultrasend
 
 import android.app.Application
 import android.content.Context

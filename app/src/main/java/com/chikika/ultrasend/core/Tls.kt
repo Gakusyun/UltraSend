@@ -1,4 +1,4 @@
-package dev.ultrasend.core
+package com.chikika.ultrasend.core
 
 import java.net.Socket
 import java.security.cert.CertificateException
