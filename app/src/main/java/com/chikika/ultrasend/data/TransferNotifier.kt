@@ -1,14 +1,19 @@
 package com.chikika.ultrasend.data
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.chikika.ultrasend.MainActivity
 import com.chikika.ultrasend.R
+import com.chikika.ultrasend.util.formatBytes
 
 /** Ongoing progress notification for active transfers. */
 class TransferNotifier(private val context: Context) {
@@ -48,8 +53,8 @@ class TransferNotifier(private val context: Context) {
         val peer = active.first().peerName
         val text = context.getString(
             R.string.notif_transfer_progress,
-            formatSize(done),
-            formatSize(total),
+            formatBytes(done),
+            formatBytes(total),
             percent,
         )
 
@@ -81,7 +86,13 @@ class TransferNotifier(private val context: Context) {
             .addAction(0, context.getString(R.string.action_cancel), cancelAll)
 
         runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
+            val manager = NotificationManagerCompat.from(context)
+            val allowed = manager.areNotificationsEnabled() &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED)
+            if (!allowed) return@runCatching
+            manager.notify(NOTIFICATION_ID, builder.build())
             visible = true
         }
     }
@@ -92,17 +103,6 @@ class TransferNotifier(private val context: Context) {
         runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
     }
 
-    private fun formatSize(bytes: Long): String {
-        if (bytes < 1024) return "$bytes B"
-        val units = arrayOf("KB", "MB", "GB", "TB")
-        var value = bytes.toDouble()
-        var index = -1
-        while (value >= 1024 && index < units.lastIndex) {
-            value /= 1024
-            index++
-        }
-        return String.format(java.util.Locale.US, if (value >= 100) "%.0f %s" else "%.1f %s", value, units[index])
-    }
 
     private fun createChannel() {
         val manager = context.getSystemService(NotificationManager::class.java)

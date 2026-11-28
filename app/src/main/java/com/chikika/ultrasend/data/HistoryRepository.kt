@@ -11,9 +11,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import java.io.File
+
+enum class HistoryStatus { COMPLETED, DECLINED, CANCELLED, FAILED }
 
 @Serializable
 data class HistoryFile(
@@ -36,6 +40,15 @@ data class HistoryEntry(
 ) {
     val totalBytes: Long get() = files.sumOf { it.size }
     val isSend: Boolean get() = direction == "send"
+
+    /** Parsed status, so UI code never compares raw strings. */
+    val statusKind: HistoryStatus
+        get() = when (status.lowercase()) {
+            "completed" -> HistoryStatus.COMPLETED
+            "declined" -> HistoryStatus.DECLINED
+            "cancelled" -> HistoryStatus.CANCELLED
+            else -> HistoryStatus.FAILED
+        }
 }
 
 /** Persisted transfer history, newest first. */
@@ -43,18 +56,27 @@ class HistoryRepository(context: Context) {
 
     private val file = File(context.filesDir, "history.json")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val writeLock = Mutex()
 
-    private val _entries = MutableStateFlow(load())
+    private val _entries = MutableStateFlow<List<HistoryEntry>>(emptyList())
     val entries: StateFlow<List<HistoryEntry>> = _entries.asStateFlow()
+
+    init {
+        // Reading files must not happen on the Application.onCreate thread.
+        scope.launch {
+            val disk = load()
+            if (disk.isEmpty()) return@launch
+            _entries.update { current ->
+                (current + disk.filter { entry -> current.none { it.id == entry.id } })
+                    .sortedByDescending { it.timestamp }
+                    .take(MAX_ENTRIES)
+            }
+        }
+    }
 
     fun add(entry: HistoryEntry) {
         if (_entries.value.any { it.id == entry.id }) return
         _entries.update { (listOf(entry) + it).take(MAX_ENTRIES) }
-        persist()
-    }
-
-    fun remove(id: String) {
-        _entries.update { list -> list.filterNot { it.id == id } }
         persist()
     }
 
@@ -64,10 +86,21 @@ class HistoryRepository(context: Context) {
     }
 
     private fun persist() {
-        val snapshot = _entries.value
         scope.launch {
-            runCatching { file.writeText(LsJson.encodeToString(snapshot)) }
-                .onFailure { Log.w(TAG, "Cannot save history", it) }
+            writeLock.withLock {
+                val snapshot = _entries.value
+                runCatching { writeAtomically(file, LsJson.encodeToString(snapshot)) }
+                    .onFailure { Log.w(TAG, "Cannot save history", it) }
+            }
+        }
+    }
+
+    private fun writeAtomically(target: File, text: String) {
+        val tmp = File(target.parentFile, target.name + ".tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(target)) {
+            target.writeText(text)
+            tmp.delete()
         }
     }
 

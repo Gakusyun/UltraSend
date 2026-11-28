@@ -14,10 +14,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedInputStream
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.InputStream
@@ -27,7 +25,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
 
@@ -58,8 +56,12 @@ class LocalSendServer(
 
         fun onUploadProgress(sessionId: String, fileId: String, bytes: Long)
 
-        /** [success] false means the partial destination was discarded. */
-        fun onUploadFinished(sessionId: String, fileId: String, success: Boolean)
+        /**
+         * [success] false means the partial destination was discarded.
+         * [integrityFailure] is true when the size or SHA-256 check failed,
+         * so the UI can report a verification error instead of a generic one.
+         */
+        fun onUploadFinished(sessionId: String, fileId: String, success: Boolean, integrityFailure: Boolean)
 
         fun onRegister(peer: PeerDevice)
 
@@ -72,6 +74,11 @@ class LocalSendServer(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val connectionPermits = Semaphore(MAX_CONNECTIONS)
     private val sessionLock = Mutex()
+    private val connections = ConcurrentHashMap.newKeySet<Socket>()
+    private val pinFailures = ConcurrentHashMap<String, PinAttempts>()
+
+    private var acceptJob: Job? = null
+    private var cleanupJob: Job? = null
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -110,16 +117,36 @@ class LocalSendServer(
         }
         val socket = serverSocket ?: throw IllegalStateException("No free port", lastError)
         isRunning = true
-        scope.launch { acceptLoop(socket) }
-        scope.launch { cleanupLoop() }
+        acceptJob = scope.launch { acceptLoop(socket) }
+        cleanupJob = scope.launch { cleanupLoop() }
         Log.i(TAG, "Listening on https://0.0.0.0:$port")
         return port
     }
 
     fun stop() {
         isRunning = false
+        acceptJob?.cancel()
+        cleanupJob?.cancel()
+        acceptJob = null
+        cleanupJob = null
         runCatching { serverSocket?.close() }
         serverSocket = null
+        connections.forEach { runCatching { it.close() } }
+        connections.clear()
+        // Drop any session state so a restart does not answer 409 to a stale
+        // peer for a session whose sockets are gone.
+        scope.launch {
+            var ended: String? = null
+            sessionLock.withLock {
+                active?.let { ended = it.id }
+                active?.cancelled = true
+                active = null
+                pendingJob?.cancel()
+                pendingJob = null
+                pendingSessionId = null
+            }
+            ended?.let { delegate.onSessionEnd(it) }
+        }
         Log.i(TAG, "Server stopped")
     }
 
@@ -153,14 +180,24 @@ class LocalSendServer(
 
     private suspend fun acceptLoop(socket: ServerSocket) {
         while (isRunning) {
+            // Take the permit before accepting so the backlog, not an unbounded
+            // pile of coroutines, absorbs bursts of connections.
+            connectionPermits.acquire()
             val client = try {
                 socket.accept()
             } catch (e: Exception) {
+                connectionPermits.release()
                 if (isRunning) Log.w(TAG, "accept failed", e)
                 break
             }
-            connectionPermits.withPermit {
-                scope.launch { handleClient(client) }
+            connections.add(client)
+            scope.launch {
+                try {
+                    handleClient(client)
+                } finally {
+                    connections.remove(client)
+                    connectionPermits.release()
+                }
             }
         }
     }
@@ -197,8 +234,13 @@ class LocalSendServer(
         Log.d(TAG, "${head.method} $path from $remoteIp")
 
         if (head.headers["expect"]?.equals("100-continue", ignoreCase = true) == true) {
-            output.write("HTTP/1.1 100 Continue\r\n\r\n".toByteArray())
-            output.flush()
+            // Only acknowledge bodies we are actually going to read; an
+            // unknown route must go straight to 404.
+            val readsBody = head.method == "POST" && path in BODY_PATHS
+            if (readsBody) {
+                output.write("HTTP/1.1 100 Continue\r\n\r\n".toByteArray())
+                output.flush()
+            }
         }
 
         when {
@@ -262,10 +304,17 @@ class LocalSendServer(
         query: Map<String, String>,
     ) {
         val pin = delegate.pin
+        val pinAttempts = pinFailures.computeIfAbsent(remoteIp) { PinAttempts() }
+        if (pinAttempts.locked()) {
+            respondEmpty(output, 429)
+            return
+        }
         if (!pin.isNullOrEmpty() && query["pin"] != pin) {
+            pinAttempts.recordFailure()
             respondEmpty(output, 401)
             return
         }
+        if (!pin.isNullOrEmpty()) pinAttempts.reset()
 
         val body = input.readBody(head) { it.readBytesLimited(MAX_JSON_BODY) }
         val request = runCatching {
@@ -388,10 +437,12 @@ class LocalSendServer(
         val target = delegate.openUploadTarget(sessionId, file)
         if (target == null) {
             respondEmpty(output, 500)
+            endSession(session, failed = true)
             return
         }
 
         var success = false
+        var integrityFailure = false
         try {
             val digest = MessageDigest.getInstance("SHA-256")
             val bodyStream = when {
@@ -400,19 +451,21 @@ class LocalSendServer(
                 else -> input
             }
             var copiedTotal = 0L
-            copyBody(bodyStream, target, digest) { copied ->
+            copyBody(bodyStream, target, digest, { session.cancelled }) { copied ->
                 copiedTotal = copied
                 session.lastActivity = System.currentTimeMillis()
                 delegate.onUploadProgress(sessionId, fileId, copied)
             }
             if (file.size > 0 && copiedTotal != file.size) {
                 Log.w(TAG, "Size mismatch for ${file.fileName}: expected ${file.size}, got $copiedTotal")
+                integrityFailure = true
                 respondEmpty(output, 500)
                 return
             }
             val actual = sha256Hex(digest.digest())
             if (file.sha256 != null && !file.sha256.equals(actual, ignoreCase = true)) {
                 Log.w(TAG, "Checksum mismatch for ${file.fileName}")
+                integrityFailure = true
                 respondEmpty(output, 500)
                 return
             }
@@ -423,7 +476,7 @@ class LocalSendServer(
             runCatching { respondEmpty(output, 500) }
         } finally {
             runCatching { target.close() }
-            delegate.onUploadFinished(sessionId, fileId, success)
+            delegate.onUploadFinished(sessionId, fileId, success, integrityFailure)
             if (success) {
                 var ended = false
                 sessionLock.withLock {
@@ -436,8 +489,26 @@ class LocalSendServer(
                     }
                 }
                 if (ended) delegate.onSessionEnd(sessionId)
+            } else {
+                // Report the aborted session to both sides: the receiver must
+                // discard its pending destination instead of leaving a hidden
+                // MediaStore row behind.
+                endSession(session, failed = true)
             }
         }
+    }
+
+    private suspend fun endSession(session: UploadSession, failed: Boolean) {
+        var ended = false
+        sessionLock.withLock {
+            if (active?.id == session.id) {
+                active?.cancelled = true
+                active = null
+                ended = true
+            }
+        }
+        if (failed) session.cancelled = true
+        if (ended) delegate.onSessionEnd(session.id)
     }
 
     private suspend fun handleCancel(output: OutputStream, query: Map<String, String>) {
@@ -509,11 +580,13 @@ class LocalSendServer(
         input: InputStream,
         target: OutputStream,
         digest: MessageDigest,
+        isCancelled: () -> Boolean,
         onProgress: (Long) -> Unit,
     ) {
         val buffer = ByteArray(BUFFER_SIZE)
         var total = 0L
         while (true) {
+            if (isCancelled()) throw java.io.IOException("Upload cancelled")
             val read = input.read(buffer)
             if (read < 0) break
             if (read == 0) continue
@@ -695,6 +768,7 @@ class LocalSendServer(
         private const val TAG = "LocalSendServer"
         private const val PREFIX = "/api/localsend/v2/"
         private val INFO_PATHS = setOf(PREFIX + "info", "/api/localsend/v1/info")
+        private val BODY_PATHS = setOf(PREFIX + "register", PREFIX + "prepare-upload", PREFIX + "upload")
         private const val MAX_CONNECTIONS = 16
         private const val MAX_HEAD_BYTES = 64 * 1024
         private const val MAX_JSON_BODY = 2 * 1024 * 1024
@@ -703,6 +777,42 @@ class LocalSendServer(
         private const val ACTIVE_IDLE_TIMEOUT_MS = 90_000L
         private const val CLEANUP_INTERVAL_MS = 20_000L
         private const val BUFFER_SIZE = 64 * 1024
+    }
+}
+
+/** Sliding window of failed PIN attempts per sender address. */
+private class PinAttempts {
+    private var windowStart = 0L
+    private var failures = 0
+
+    @Synchronized
+    fun locked(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - windowStart > PIN_FAILURE_WINDOW_MS) return false
+        return failures >= PIN_MAX_FAILURES
+    }
+
+    @Synchronized
+    fun recordFailure() {
+        val now = System.currentTimeMillis()
+        if (now - windowStart > PIN_FAILURE_WINDOW_MS) {
+            windowStart = now
+            failures = 0
+        }
+        failures++
+    }
+
+    @Synchronized
+    fun reset() {
+        failures = 0
+        windowStart = 0
+    }
+
+    private companion object {
+        // Mirrors LocalSendServer's constants; kept local so the window is
+        // self-contained.
+        const val PIN_MAX_FAILURES = 20
+        const val PIN_FAILURE_WINDOW_MS = 10 * 60_000L
     }
 }
 

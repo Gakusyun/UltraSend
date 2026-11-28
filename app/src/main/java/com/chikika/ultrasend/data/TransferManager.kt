@@ -19,8 +19,10 @@ import com.chikika.ultrasend.core.PrepareResult
 import com.chikika.ultrasend.core.PrepareUploadRequestDto
 import com.chikika.ultrasend.core.RegisterDto
 import com.chikika.ultrasend.core.UploadResult
+import com.chikika.ultrasend.util.sanitizeFileName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -104,7 +107,11 @@ class TransferManager(
 
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
+            Log.e(TAG, "Unhandled error in TransferManager", e)
+        }
+    )
     private val notifier = IncomingNotifier(appContext)
 
     private val _transfers = MutableStateFlow<List<TransferSession>>(emptyList())
@@ -181,9 +188,13 @@ class TransferManager(
         }
         val responder = CompletableDeferred<Set<String>?>()
         _incoming.value = IncomingPrompt(request, responder)
-        notifier.showIncoming(request)
+        val notified = notifier.showIncoming(request)
         val decision = try {
-            withTimeoutOrNull(115_000) { responder.await() }
+            // Without a notification the only signal is the in-app prompt, so
+            // fail fast instead of leaving the sender hanging for two minutes.
+            withTimeoutOrNull(if (notified) INCOMING_TIMEOUT_MS else INCOMING_TIMEOUT_NO_NOTIF_MS) {
+                responder.await()
+            }
         } finally {
             _incoming.value = null
             notifier.cancelIncoming(request.sessionId)
@@ -238,7 +249,7 @@ class TransferManager(
         trackSpeed(session.transferId, totalDone)
     }
 
-    override fun onUploadFinished(sessionId: String, fileId: String, success: Boolean) {
+    override fun onUploadFinished(sessionId: String, fileId: String, success: Boolean, integrityFailure: Boolean) {
         val session = receiving[sessionId] ?: return
         val destination = session.pending.remove(fileId)
         val savedUri = destination?.let { finalizeDestination(it, success) }
@@ -250,23 +261,45 @@ class TransferManager(
                 savedUri = savedUri ?: it.savedUri,
             )
         }
+        if (integrityFailure) {
+            updateSession(session.transferId) { it.copy(error = TransferError.INTEGRITY) }
+        }
+        if (session.ended && session.pending.isEmpty()) {
+            receiving.remove(sessionId, session)
+            finishReceiving(session)
+        }
     }
 
     override fun onSessionEnd(sessionId: String) {
-        val session = receiving.remove(sessionId) ?: return
-        session.pending.values.forEach { runCatching { it.output.close() } }
+        val session = receiving[sessionId] ?: return
+        session.ended = true
+        // An in-flight upload still owns its destination; let onUploadFinished
+        // discard it and close the session instead of orphaning a pending
+        // MediaStore entry here.
+        if (session.pending.isEmpty()) {
+            receiving.remove(sessionId, session)
+            finishReceiving(session)
+        }
+    }
+
+    private fun finishReceiving(session: ReceivingSession) {
+        session.pending.values.forEach { runCatching { finalizeDestination(it, false) } }
         session.pending.clear()
         updateSession(session.transferId) { transfer ->
             val allDone = transfer.files.all { it.status == TransferFileStatus.DONE }
             val anyFailed = transfer.files.any { it.status == TransferFileStatus.FAILED }
             transfer.copy(
                 status = when {
+                    // A user-facing cancel already recorded wins over the
+                    // per-file failure the aborted stream leaves behind.
+                    transfer.status == TransferStatus.CANCELLED -> TransferStatus.CANCELLED
                     allDone -> TransferStatus.COMPLETED
                     anyFailed -> TransferStatus.FAILED
                     else -> TransferStatus.CANCELLED
                 }
             )
         }
+        session.files.keys.forEach { lastProgressAt.remove("${session.id}/$it") }
         // A PIN only guards one incoming session.
         settings.refreshPin()
     }
@@ -299,7 +332,8 @@ class TransferManager(
 
     fun cancelIncoming(sessionId: String) {
         val session = receiving.remove(sessionId) ?: return
-        session.pending.values.forEach { runCatching { it.output.close() } }
+        session.ended = true
+        session.pending.values.forEach { runCatching { finalizeDestination(it, false) } }
         session.pending.clear()
         updateSession(session.transferId) { it.copy(status = TransferStatus.CANCELLED) }
     }
@@ -310,26 +344,28 @@ class TransferManager(
         if (uris.isEmpty()) return
         rememberPeer(peer)
         val transferId = UUID.randomUUID().toString()
-        val files = uris.map { uri ->
-            val (name, size) = client.fileMetadata(resolver, uri)
-            TransferFile(
-                id = UUID.randomUUID().toString(),
-                name = name,
-                size = size,
-                mime = resolver.getType(uri) ?: "application/octet-stream",
-            )
-        }
-        addSession(
-            TransferSession(
-                id = transferId,
-                direction = TransferDirection.SEND,
-                peerName = peer.alias,
-                peerFingerprint = peer.fingerprint,
-                status = TransferStatus.PREPARING,
-                files = files,
-            )
-        )
+        // ContentResolver queries and descriptor opens must not run on the
+        // caller's thread (a Compose click handler).
         val job = scope.launch {
+            val files = uris.map { uri ->
+                val (name, size) = client.fileMetadata(resolver, uri)
+                TransferFile(
+                    id = UUID.randomUUID().toString(),
+                    name = name,
+                    size = size,
+                    mime = resolver.getType(uri) ?: "application/octet-stream",
+                )
+            }
+            addSession(
+                TransferSession(
+                    id = transferId,
+                    direction = TransferDirection.SEND,
+                    peerName = peer.alias,
+                    peerFingerprint = peer.fingerprint,
+                    status = TransferStatus.PREPARING,
+                    files = files,
+                )
+            )
             try {
                 runSend(transferId, peer, uris, files, initialPin)
             } catch (e: CancellationException) {
@@ -468,6 +504,9 @@ class TransferManager(
                     updateSession(transferId) {
                         it.copy(status = TransferStatus.FAILED, error = TransferError.TRANSFER_FAILED)
                     }
+                    // Tell the receiver so it does not keep the session busy
+                    // until its idle timeout expires.
+                    runCatching { client.cancel(peer, accepted.sessionId) }
                     return
                 }
             }
@@ -506,11 +545,12 @@ class TransferManager(
         updateSession(transferId) { it.copy(status = TransferStatus.CANCELLED) }
     }
 
-    fun clearFinished() {
-        _transfers.value = _transfers.value.filter {
+    /** Stops every in-flight transfer; used when the listener is shut down. */
+    fun cancelActive() {
+        _transfers.value.filter {
             it.status == TransferStatus.ACTIVE || it.status == TransferStatus.WAITING ||
                 it.status == TransferStatus.PREPARING || it.status == TransferStatus.WAITING_PIN
-        }
+        }.forEach { cancelTransfer(it.id) }
     }
 
     // ---- browser uploads (web receive) ----
@@ -609,15 +649,14 @@ class TransferManager(
     // ---- state ----
 
     private fun addSession(session: TransferSession) {
-        _transfers.value = (listOf(session) + _transfers.value).take(30)
+        _transfers.update { (listOf(session) + it).take(30) }
     }
 
     private fun updateSession(id: String, block: (TransferSession) -> TransferSession) {
-        var updated: TransferSession? = null
-        _transfers.value = _transfers.value.map { session ->
-            if (session.id == id) block(session).also { updated = it } else session
+        _transfers.update { list ->
+            list.map { session -> if (session.id == id) block(session) else session }
         }
-        updated?.let(::recordIfFinished)
+        _transfers.value.firstOrNull { it.id == id }?.let(::recordIfFinished)
     }
 
     private fun recordIfFinished(session: TransferSession) {
@@ -654,14 +693,16 @@ class TransferManager(
     }
 
     private fun updateFile(transferId: String, fileId: String, block: (TransferFile) -> TransferFile) {
-        _transfers.value = _transfers.value.map { session ->
-            if (session.id != transferId) return@map session
-            session.copy(files = session.files.map { file -> if (file.id == fileId) block(file) else file })
+        _transfers.update { list ->
+            list.map { session ->
+                if (session.id != transferId) return@map session
+                session.copy(files = session.files.map { file -> if (file.id == fileId) block(file) else file })
+            }
         }
     }
 
     private fun createDestination(file: FileDto): Destination {
-        val name = sanitize(file.fileName)
+        val name = sanitizeFileName(file.fileName)
         val mime = file.fileType.takeIf { it.contains('/') } ?: "application/octet-stream"
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
@@ -716,13 +757,6 @@ class TransferManager(
         }
     }
 
-    private fun sanitize(name: String): String {
-        val cleaned = name.replace('/', '_').replace('\\', '_')
-            .filter { it.code >= 0x20 && it.code != 0x7F }
-            .trim()
-            .take(180)
-        return cleaned.ifEmpty { "file_${System.currentTimeMillis()}" }
-    }
 
     private class ReceivingSession(
         val id: String,
@@ -730,6 +764,9 @@ class TransferManager(
         val files: Map<String, FileDto>,
     ) {
         val pending = ConcurrentHashMap<String, Destination>()
+
+        @Volatile
+        var ended: Boolean = false
     }
 
     private class Destination(
@@ -756,5 +793,7 @@ class TransferManager(
         private const val PROGRESS_INTERVAL_MS = 200L
         private const val PROGRESS_STEP = 512L * 1024
         private const val MAX_PIN_ATTEMPTS = 3
+        private const val INCOMING_TIMEOUT_MS = 115_000L
+        private const val INCOMING_TIMEOUT_NO_NOTIF_MS = 30_000L
     }
 }

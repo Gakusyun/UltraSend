@@ -1,12 +1,16 @@
 package com.chikika.ultrasend.data
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.chikika.ultrasend.MainActivity
 import com.chikika.ultrasend.R
 import com.chikika.ultrasend.core.IncomingFileRequest
@@ -18,9 +22,19 @@ class IncomingNotifier(private val context: Context) {
         createChannel()
     }
 
-    fun showIncoming(request: IncomingFileRequest) {
+    /**
+     * Returns false when the notification could not be posted (permission
+     * denied or channel off); the caller keeps an in-app prompt in that case.
+     */
+    fun showIncoming(request: IncomingFileRequest): Boolean {
         val manager = NotificationManagerCompat.from(context)
-        if (!manager.areNotificationsEnabled()) return
+        if (!manager.areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
 
         val declineIntent = actionIntent(request.sessionId, ACTION_DECLINE)
         val acceptIntent = actionIntent(request.sessionId, ACTION_ACCEPT)
@@ -57,7 +71,10 @@ class IncomingNotifier(private val context: Context) {
             .addAction(0, context.getString(R.string.notif_action_accept), acceptIntent)
             .build()
 
-        runCatching { manager.notify(idFor(request.sessionId), notification) }
+        return runCatching {
+            manager.notify(idFor(request.sessionId), notification)
+            true
+        }.getOrDefault(false)
     }
 
     fun cancelIncoming(sessionId: String) {
