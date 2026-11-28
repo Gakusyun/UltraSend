@@ -5,7 +5,7 @@ import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlin.random.Random
+import java.security.SecureRandom
 
 class SettingsRepository(context: Context) {
     private val prefs = context.getSharedPreferences("ultrasend", Context.MODE_PRIVATE)
@@ -121,7 +121,7 @@ class SettingsRepository(context: Context) {
         if (_pin.value.isNotEmpty()) _pin.value = newPin()
     }
 
-    private fun newPin(): String = (100_000 + Random.nextInt(900_000)).toString()
+    private fun newPin(): String = (100_000 + SecureRandom().nextInt(900_000)).toString()
 
     private fun defaultAlias(): String = Build.MODEL?.takeIf { it.isNotBlank() } ?: "UltraSend"
 

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- The identity key must never leave this device: a restored copy
+             would make two devices share one LocalSend fingerprint. -->
+        <exclude domain="file" path="identity" />
+        <exclude domain="file" path="history.json" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="identity" />
+        <exclude domain="file" path="history.json" />
+    </device-transfer>
+</data-extraction-rules>

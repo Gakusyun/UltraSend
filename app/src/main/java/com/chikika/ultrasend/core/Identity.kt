@@ -55,6 +55,8 @@ class DeviceIdentity(
     }
 
     companion object {
+        // Only protects an in-memory PKCS12 keystore handed to KeyManagerFactory;
+        // it is never written to disk, so a fixed value adds no attack surface.
         private val PASSWORD = "ultrasend".toCharArray()
     }
 }
