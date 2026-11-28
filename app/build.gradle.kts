@@ -17,6 +17,7 @@ val keystoreProperties = Properties().apply {
 android {
     namespace = "com.chikika.ultrasend"
     compileSdk = 35
+    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "com.chikika.ultrasend"
@@ -103,6 +104,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.bouncycastle.bcpkix)
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
