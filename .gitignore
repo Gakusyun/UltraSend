@@ -33,3 +33,6 @@ release/
 # OS
 .DS_Store
 Thumbs.db
+
+# Release signing (never commit)
+keystore.properties
