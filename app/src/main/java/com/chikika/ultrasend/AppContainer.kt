@@ -11,11 +11,13 @@ import com.chikika.ultrasend.core.PROTOCOL_VERSION
 import com.chikika.ultrasend.core.PeerClient
 import com.chikika.ultrasend.core.PeerDevice
 import com.chikika.ultrasend.core.RegisterDto
+import com.chikika.ultrasend.core.WebReceiveServer
 import com.chikika.ultrasend.core.WebShareServer
 import com.chikika.ultrasend.data.SettingsRepository
 import com.chikika.ultrasend.data.TransferDirection
 import com.chikika.ultrasend.data.TransferManager
 import com.chikika.ultrasend.data.TransferStatus
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,9 +27,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 data class ServerState(
     val running: Boolean = false,
@@ -43,6 +48,13 @@ data class WebShareState(
     val fileCount: Int,
     val port: Int,
     val reachableOverWifi: Boolean,
+)
+
+data class WebReceiveState(
+    val url: String,
+    val port: Int,
+    val reachableOverWifi: Boolean,
+    val pinRequired: Boolean,
 )
 
 class AppContainer(context: Context) {
@@ -70,6 +82,16 @@ class AppContainer(context: Context) {
     val webSharePending: StateFlow<List<WebShareServer.BrowserAccessRequest>> = _webSharePending.asStateFlow()
 
     private var webShareServer: WebShareServer? = null
+
+    private val _webReceive = MutableStateFlow<WebReceiveState?>(null)
+    val webReceive: StateFlow<WebReceiveState?> = _webReceive.asStateFlow()
+
+    private val _browserUploadPending = MutableStateFlow<List<WebReceiveServer.UploadRequest>>(emptyList())
+    val browserUploadPending: StateFlow<List<WebReceiveServer.UploadRequest>> = _browserUploadPending.asStateFlow()
+
+    private val browserAnswers = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+
+    private var webReceiveServer: WebReceiveServer? = null
 
     val transfers = TransferManager(
         context = context,
@@ -249,6 +271,83 @@ class AppContainer(context: Context) {
         _webSharePending.value = emptyList()
     }
 
+    // ---- web receive (browser -> phone) ----
+
+    private val browserSink = object : WebReceiveServer.UploadSink {
+        override fun requestUploadSync(request: WebReceiveServer.UploadRequest): String? {
+            if (!settings.autoAcceptBrowser.value) {
+                val answer = CompletableDeferred<Boolean>()
+                browserAnswers[request.id] = answer
+                _browserUploadPending.value = _browserUploadPending.value + request
+                val approved = runBlocking {
+                    withTimeoutOrNull(BROWSER_APPROVAL_TIMEOUT_MS) { answer.await() }
+                } ?: false
+                browserAnswers.remove(request.id)
+                _browserUploadPending.value = _browserUploadPending.value.filterNot { it.id == request.id }
+                if (!approved) return null
+            }
+            return transfers.beginBrowserUpload(request.name, request.size)
+        }
+
+        override fun open(handle: String, name: String, mime: String, size: Long): Boolean =
+            transfers.openBrowserUpload(handle, mime)
+
+        override fun write(handle: String, buffer: ByteArray, length: Int): Boolean =
+            transfers.writeBrowserUpload(handle, buffer, length)
+
+        override fun progress(handle: String, bytes: Long) = transfers.reportBrowserProgress(handle, bytes)
+
+        override fun finish(handle: String, success: Boolean): Boolean =
+            transfers.finishBrowserUpload(handle, success)
+    }
+
+    fun startWebReceive() {
+        scope.launch {
+            stopWebReceiveInternal()
+            val server = WebReceiveServer(
+                context = appContext,
+                alias = settings.alias.value,
+                pinProvider = { settings.pin.value.takeIf { it.isNotBlank() } },
+                autoAccept = { settings.autoAcceptBrowser.value },
+                sink = browserSink,
+            )
+            try {
+                val webPort = server.start()
+                webReceiveServer = server
+                val addresses = localAddressesStatic()
+                val host = addresses.firstOrNull { isPrivate(it) } ?: addresses.firstOrNull()
+                _webReceive.value = WebReceiveState(
+                    url = server.url(host ?: "127.0.0.1"),
+                    port = webPort,
+                    reachableOverWifi = host != null && isPrivate(host),
+                    pinRequired = settings.pin.value.isNotBlank(),
+                )
+            } catch (e: Exception) {
+                server.stop()
+                _webReceive.value = null
+            }
+        }
+    }
+
+    fun stopWebReceive() {
+        scope.launch { stopWebReceiveInternal() }
+    }
+
+    fun approveBrowserUpload(id: String) {
+        browserAnswers[id]?.complete(true)
+    }
+
+    fun denyBrowserUpload(id: String) {
+        browserAnswers[id]?.complete(false)
+    }
+
+    private fun stopWebReceiveInternal() {
+        webReceiveServer?.stop()
+        webReceiveServer = null
+        _webReceive.value = null
+        _browserUploadPending.value = emptyList()
+    }
+
     private fun onPeer(peer: PeerDevice) {
         if (peer.fingerprint.equals(identity.fingerprint, ignoreCase = true)) return
         val current = _peers.value.associateBy { it.fingerprint }.toMutableMap()
@@ -266,6 +365,7 @@ class AppContainer(context: Context) {
 
     companion object {
         private const val PEER_TTL_MS = 5 * 60_000L
+        private const val BROWSER_APPROVAL_TIMEOUT_MS = 60_000L
 
         fun localAddressesStatic(): List<String> {
             return runCatching {

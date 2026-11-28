@@ -156,4 +156,34 @@
         <item quantity="one">%1$d file</item>
         <item quantity="other">%1$d files</item>
     </plurals>
+
+    <string name="browser_peer">Browser</string>
+
+    <string name="web_receive_entry">Receive via link</string>
+    <string name="web_receive_entry_desc">Others open a link and send files to this device</string>
+    <string name="web_receive_title">Receive via link</string>
+    <string name="web_receive_page_title">UltraSend · Send files</string>
+    <string name="web_receive_page_heading">Send files to %1$s</string>
+    <string name="web_receive_page_hint">Pick or drop files below. Keep UltraSend open on the receiving device.</string>
+    <string name="web_receive_pick">Choose files</string>
+    <string name="web_receive_drop">or drop them here</string>
+    <string name="web_receive_empty">No files yet</string>
+    <string name="web_receive_uploading">Sending…</string>
+    <string name="web_receive_done">Received</string>
+    <string name="web_receive_failed">Failed</string>
+    <string name="web_receive_rejected">Declined by the receiver</string>
+    <string name="web_receive_pin_title">Enter PIN</string>
+    <string name="web_receive_pin_hint">The receiving device requires a PIN.</string>
+    <string name="web_receive_too_many">Too many attempts. Restart the link on the receiving device.</string>
+    <string name="web_receive_received">Received via link</string>
+    <string name="web_receive_auto_accept">Accept automatically</string>
+    <string name="web_receive_auto_accept_desc">Store browser uploads without asking</string>
+    <string name="web_receive_pin_note">PIN required</string>
+    <string name="web_receive_no_pin">Anyone on this Wi-Fi can send</string>
+    <string name="web_receive_approval_title">Browser upload</string>
+    <string name="web_receive_approval_text">%1$s wants to send “%2$s”.</string>
+    <string name="web_receive_open">Open in browser</string>
+    <string name="web_receive_stop">Stop receiving</string>
+    <string name="web_receive_banner">Link receiving active</string>
+    <string name="web_receive_banner_desc">Tap to show the link</string>
 </resources>

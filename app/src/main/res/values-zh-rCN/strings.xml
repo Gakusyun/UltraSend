@@ -153,4 +153,34 @@
     <plurals name="web_share_file_count">
         <item quantity="other">%1$d 个文件</item>
     </plurals>
+
+    <string name="browser_peer">浏览器</string>
+
+    <string name="web_receive_entry">通过链接接收</string>
+    <string name="web_receive_entry_desc">对方打开链接即可向本机发送文件</string>
+    <string name="web_receive_title">通过链接接收</string>
+    <string name="web_receive_page_title">UltraSend · 发送文件</string>
+    <string name="web_receive_page_heading">发送文件到 %1$s</string>
+    <string name="web_receive_page_hint">在下方选择或拖入文件，接收端请保持 UltraSend 打开。</string>
+    <string name="web_receive_pick">选择文件</string>
+    <string name="web_receive_drop">或拖放到这里</string>
+    <string name="web_receive_empty">还没有文件</string>
+    <string name="web_receive_uploading">发送中…</string>
+    <string name="web_receive_done">已接收</string>
+    <string name="web_receive_failed">失败</string>
+    <string name="web_receive_rejected">已被接收端拒绝</string>
+    <string name="web_receive_pin_title">输入 PIN</string>
+    <string name="web_receive_pin_hint">接收端设置了 PIN 密码。</string>
+    <string name="web_receive_too_many">尝试次数过多，请在接收端重新开启链接。</string>
+    <string name="web_receive_received">通过链接接收</string>
+    <string name="web_receive_auto_accept">自动接受</string>
+    <string name="web_receive_auto_accept_desc">浏览器上传无需确认直接保存</string>
+    <string name="web_receive_pin_note">需要 PIN</string>
+    <string name="web_receive_no_pin">同一 Wi-Fi 内任何人都可以发送</string>
+    <string name="web_receive_approval_title">浏览器上传</string>
+    <string name="web_receive_approval_text">%1$s 想要发送「%2$s」。</string>
+    <string name="web_receive_open">在浏览器打开</string>
+    <string name="web_receive_stop">停止接收</string>
+    <string name="web_receive_banner">链接接收中</string>
+    <string name="web_receive_banner_desc">点按查看链接</string>
 </resources>

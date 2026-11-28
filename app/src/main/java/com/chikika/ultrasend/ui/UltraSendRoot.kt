@@ -146,6 +146,9 @@ fun UltraSendRoot() {
     val quickSave by container.settings.quickSave.collectAsStateWithLifecycle()
     val webShare by container.webShare.collectAsStateWithLifecycle()
     val webSharePending by container.webSharePending.collectAsStateWithLifecycle()
+    val webReceive by container.webReceive.collectAsStateWithLifecycle()
+    val browserUploadPending by container.browserUploadPending.collectAsStateWithLifecycle()
+    val autoAcceptBrowser by container.settings.autoAcceptBrowser.collectAsStateWithLifecycle()
     val sharedUris by container.pendingShare.collectAsStateWithLifecycle()
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -155,6 +158,7 @@ fun UltraSendRoot() {
     var selectedTransferId by remember { mutableStateOf<String?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showWebShare by remember { mutableStateOf(false) }
+    var showWebReceive by rememberSaveable { mutableStateOf(false) }
     var pickMode by remember { mutableStateOf(PickMode.PEER) }
     var addHost by rememberSaveable { mutableStateOf("") }
     var addPort by rememberSaveable { mutableStateOf("53317") }
@@ -177,6 +181,10 @@ fun UltraSendRoot() {
 
     LaunchedEffect(webShare?.url) {
         if (webShare != null) showWebShare = true
+    }
+
+    LaunchedEffect(webReceive?.url) {
+        if (webReceive != null) showWebReceive = true
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -243,6 +251,14 @@ fun UltraSendRoot() {
             onCancelTransfer = container::cancelTransfer,
             onAddDevice = { showAddDialog = true },
             onShowWebShare = { showWebShare = true },
+            onReceiveViaLink = {
+                if (webReceive == null) {
+                    container.startWebReceive()
+                } else {
+                    showWebReceive = true
+                }
+            },
+            webReceiveActive = webReceive != null,
             snackbarHostState = snackbarHostState,
         )
     }
@@ -389,6 +405,55 @@ fun UltraSendRoot() {
             )
         }
     }
+
+    if (showWebReceive && webReceive != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showWebReceive = false },
+            sheetState = sheetState,
+        ) {
+            WebReceiveContent(
+                state = webReceive!!,
+                autoAccept = autoAcceptBrowser,
+                onAutoAcceptChange = container.settings::setAutoAcceptBrowser,
+                onCopy = { url ->
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("UltraSend", url))
+                    scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.snack_link_copied)) }
+                },
+                onStop = {
+                    container.stopWebReceive()
+                    showWebReceive = false
+                },
+            )
+        }
+    }
+
+    browserUploadPending.firstOrNull()?.let { request ->
+        AlertDialog(
+            onDismissRequest = { container.denyBrowserUpload(request.id) },
+            title = { Text(stringResource(R.string.web_receive_approval_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.web_receive_approval_text,
+                        context.getString(R.string.browser_peer),
+                        request.name,
+                    )
+                )
+            },
+            confirmButton = {
+                Button(onClick = { container.approveBrowserUpload(request.id) }) {
+                    Text(stringResource(R.string.action_accept))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { container.denyBrowserUpload(request.id) }) {
+                    Text(stringResource(R.string.action_decline))
+                }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -408,6 +473,8 @@ private fun HomeScreen(
     onCancelTransfer: (String) -> Unit,
     onAddDevice: () -> Unit,
     onShowWebShare: () -> Unit,
+    onReceiveViaLink: () -> Unit,
+    webReceiveActive: Boolean,
     snackbarHostState: SnackbarHostState,
 ) {
     Scaffold(
@@ -481,6 +548,10 @@ private fun HomeScreen(
                 item {
                     WebShareBanner(webShare = webShare, onClick = onShowWebShare)
                 }
+            }
+
+            item {
+                WebReceiveCard(active = webReceiveActive, onClick = onReceiveViaLink)
             }
 
             item {
@@ -1234,7 +1305,7 @@ private fun WebShareContent(state: WebShareState, onCopy: (String) -> Unit, onSt
     }
 }
 
-private fun generateQrCode(text: String, size: Int = 512): androidx.compose.ui.graphics.ImageBitmap? {
+internal fun generateQrCode(text: String, size: Int = 512): androidx.compose.ui.graphics.ImageBitmap? {
     return runCatching {
         val hints = mapOf(
             EncodeHintType.MARGIN to 1,

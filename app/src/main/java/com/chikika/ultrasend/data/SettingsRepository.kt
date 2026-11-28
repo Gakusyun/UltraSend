@@ -18,6 +18,9 @@ class SettingsRepository(context: Context) {
     private val _pin = MutableStateFlow(prefs.getString(KEY_PIN, "").orEmpty())
     val pin: StateFlow<String> = _pin.asStateFlow()
 
+    private val _autoAcceptBrowser = MutableStateFlow(prefs.getBoolean(KEY_AUTO_ACCEPT_BROWSER, true))
+    val autoAcceptBrowser: StateFlow<Boolean> = _autoAcceptBrowser.asStateFlow()
+
     fun setAlias(value: String) {
         val clean = value.trim().ifEmpty { defaultAlias() }
         prefs.edit().putString(KEY_ALIAS, clean).apply()
@@ -35,6 +38,11 @@ class SettingsRepository(context: Context) {
         _pin.value = clean
     }
 
+    fun setAutoAcceptBrowser(value: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_ACCEPT_BROWSER, value).apply()
+        _autoAcceptBrowser.value = value
+    }
+
     val deviceModel: String
         get() = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
 
@@ -44,5 +52,6 @@ class SettingsRepository(context: Context) {
         private const val KEY_ALIAS = "alias"
         private const val KEY_QUICK_SAVE = "quick_save"
         private const val KEY_PIN = "pin"
+        private const val KEY_AUTO_ACCEPT_BROWSER = "auto_accept_browser"
     }
 }

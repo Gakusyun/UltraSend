@@ -9,6 +9,7 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.chikika.ultrasend.BuildConfig
+import com.chikika.ultrasend.R
 import com.chikika.ultrasend.core.FileDto
 import com.chikika.ultrasend.core.IncomingFileRequest
 import com.chikika.ultrasend.core.LocalSendServer
@@ -116,6 +117,7 @@ class TransferManager(
     private val sendSessions = ConcurrentHashMap<String, String>()
     private val pinAnswers = ConcurrentHashMap<String, CompletableDeferred<String?>>()
     private val peersByFingerprint = ConcurrentHashMap<String, PeerDevice>()
+    private val browserUploads = ConcurrentHashMap<String, BrowserUpload>()
     private val lastProgressAt = ConcurrentHashMap<String, Long>()
 
     override val pin: String?
@@ -478,6 +480,95 @@ class TransferManager(
         }
     }
 
+    // ---- browser uploads (web receive) ----
+
+    /**
+     * Registers a pending browser upload and returns an opaque handle.
+     * The destination is created by [openBrowserUpload] so the file only
+     * appears once the request body actually arrives.
+     */
+    fun beginBrowserUpload(name: String, size: Long): String? {
+        return try {
+            val transferId = UUID.randomUUID().toString()
+            val fileId = UUID.randomUUID().toString()
+            val handle = "$transferId/$fileId"
+            val file = TransferFile(
+                id = fileId,
+                name = name,
+                size = size,
+                mime = "application/octet-stream",
+            )
+            addSession(
+                TransferSession(
+                    id = transferId,
+                    direction = TransferDirection.RECEIVE,
+                    peerName = appContext.getString(R.string.browser_peer),
+                    peerFingerprint = null,
+                    status = TransferStatus.ACTIVE,
+                    files = listOf(file),
+                )
+            )
+            browserUploads[handle] = BrowserUpload(transferId, FileDto(fileId, name, size))
+            handle
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot start browser upload for $name", e)
+            null
+        }
+    }
+
+    fun openBrowserUpload(handle: String, mime: String): Boolean {
+        val upload = browserUploads[handle] ?: return false
+        return try {
+            val destination = createDestination(upload.file.copy(fileType = mime))
+            upload.destination = destination
+            updateFile(upload.transferId, upload.file.id) {
+                it.copy(status = TransferFileStatus.ACTIVE, mime = mime)
+            }
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot open target for ${upload.file.fileName}", e)
+            false
+        }
+    }
+
+    fun writeBrowserUpload(handle: String, buffer: ByteArray, length: Int): Boolean {
+        val upload = browserUploads[handle] ?: return false
+        val output = upload.destination?.output ?: return false
+        return try {
+            output.write(buffer, 0, length)
+            upload.written += length
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Browser upload write failed", e)
+            false
+        }
+    }
+
+    fun reportBrowserProgress(handle: String, bytes: Long) {
+        val upload = browserUploads[handle] ?: return
+        updateFile(upload.transferId, upload.file.id) { it.copy(progress = bytes) }
+    }
+
+    fun finishBrowserUpload(handle: String, success: Boolean): Boolean {
+        val upload = browserUploads.remove(handle) ?: return false
+        val destination = upload.destination
+        val saved = destination?.let { finalizeDestination(it, success) }
+        updateFile(upload.transferId, upload.file.id) {
+            it.copy(
+                progress = if (success) upload.file.size else it.progress,
+                status = if (success) TransferFileStatus.DONE else TransferFileStatus.FAILED,
+                savedUri = saved ?: it.savedUri,
+            )
+        }
+        updateSession(upload.transferId) {
+            it.copy(
+                status = if (success) TransferStatus.COMPLETED else TransferStatus.FAILED,
+                error = if (success) null else TransferError.TRANSFER_FAILED,
+            )
+        }
+        return success
+    }
+
     // ---- state ----
 
     private fun addSession(session: TransferSession) {
@@ -572,6 +663,17 @@ class TransferManager(
         val output: OutputStream,
         val file: File?,
     )
+
+    private class BrowserUpload(
+        val transferId: String,
+        val file: FileDto,
+    ) {
+        @Volatile
+        var destination: Destination? = null
+
+        @Volatile
+        var written: Long = 0
+    }
 
     companion object {
         private const val TAG = "TransferManager"
