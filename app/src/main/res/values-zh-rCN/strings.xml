@@ -230,4 +230,10 @@
     <string name="device_type_desktop">电脑</string>
     <string name="device_type_web">浏览器</string>
     <string name="device_type_server">服务器</string>
+
+    <string name="settings_about">证书</string>
+    <string name="settings_theme">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
 </resources>

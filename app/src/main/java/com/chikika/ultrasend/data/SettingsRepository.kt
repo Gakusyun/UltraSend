@@ -33,6 +33,9 @@ class SettingsRepository(context: Context) {
     private val _oled = MutableStateFlow(prefs.getBoolean(KEY_OLED, false))
     val oled: StateFlow<Boolean> = _oled.asStateFlow()
 
+    private val _themeMode = MutableStateFlow(prefs.getString(KEY_THEME_MODE, "system") ?: "system")
+    val themeMode: StateFlow<String> = _themeMode.asStateFlow()
+
     private val _autoAcceptFavorites = MutableStateFlow(prefs.getBoolean(KEY_AUTO_ACCEPT_FAVORITES, true))
     val autoAcceptFavorites: StateFlow<Boolean> = _autoAcceptFavorites.asStateFlow()
 
@@ -81,6 +84,11 @@ class SettingsRepository(context: Context) {
         _autoAcceptFavorites.value = value
     }
 
+    fun setThemeMode(value: String) {
+        prefs.edit().putString(KEY_THEME_MODE, value).apply()
+        _themeMode.value = value
+    }
+
     fun setOled(value: Boolean) {
         prefs.edit().putBoolean(KEY_OLED, value).apply()
         _oled.value = value
@@ -115,6 +123,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_AUTO_ACCEPT_BROWSER = "auto_accept_browser"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_OLED = "oled"
+        private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_AUTO_ACCEPT_FAVORITES = "auto_accept_favorites"
         private const val KEY_DEVICE_TYPE = "device_type"
         private const val KEY_DEVICE_MODEL = "device_model"

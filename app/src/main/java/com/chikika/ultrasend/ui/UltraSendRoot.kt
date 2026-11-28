@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -160,6 +161,7 @@ fun UltraSendRoot() {
     val alias by container.settings.alias.collectAsStateWithLifecycle()
     val language by container.settings.language.collectAsStateWithLifecycle()
     val oled by container.settings.oled.collectAsStateWithLifecycle()
+    val themeMode by container.settings.themeMode.collectAsStateWithLifecycle()
     val autoAcceptFavorites by container.settings.autoAcceptFavorites.collectAsStateWithLifecycle()
     val deviceModel by container.settings.deviceModel.collectAsStateWithLifecycle()
     val deviceType by container.settings.deviceType.collectAsStateWithLifecycle()
@@ -265,6 +267,7 @@ fun UltraSendRoot() {
                     serverRunning = serverState.running,
                     language = language,
                     oled = oled,
+                    themeMode = themeMode,
                     autoAcceptFavorites = autoAcceptFavorites,
                     deviceModel = deviceModel,
                     deviceType = deviceType,
@@ -279,6 +282,7 @@ fun UltraSendRoot() {
                         (context as? android.app.Activity)?.recreate()
                     },
                     onOledChange = container.settings::setOled,
+                    onThemeModeChange = container.settings::setThemeMode,
                     onAutoAcceptFavoritesChange = container.settings::setAutoAcceptFavorites,
                     onTogglePin = { enabled ->
                         if (enabled) container.settings.enablePin() else container.settings.disablePin()
@@ -824,7 +828,18 @@ private fun EmptyDevices() {
             .padding(vertical = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        LoadingIndicator(modifier = Modifier.size(56.dp))
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.size(64.dp),
+        ) {
+            Icon(
+                Icons.Rounded.Wifi,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(18.dp),
+            )
+        }
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.empty_devices_title), style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(4.dp))
@@ -1441,18 +1456,20 @@ private fun SettingsScreen(
     serverRunning: Boolean,
     language: String,
     oled: Boolean,
+    themeMode: String,
     autoAcceptFavorites: Boolean,
     deviceModel: String,
     deviceType: String,
     onBack: () -> Unit,
     onSaveDevice: (alias: String, model: String) -> Unit,
     onDeviceTypeChange: (String) -> Unit,
-    onLanguageChange: (String) -> Unit,
-    onOledChange: (Boolean) -> Unit,
     onTogglePin: (Boolean) -> Unit,
     onQuickSaveChange: (Boolean) -> Unit,
     onAutoAcceptFavoritesChange: (Boolean) -> Unit,
     onToggleService: (Boolean) -> Unit,
+    onLanguageChange: (String) -> Unit,
+    onOledChange: (Boolean) -> Unit,
+    onThemeModeChange: (String) -> Unit,
 ) {
     var aliasDraft by rememberSaveable(alias) { mutableStateOf(alias) }
     var modelDraft by rememberSaveable(deviceModel) { mutableStateOf(deviceModel) }
@@ -1481,264 +1498,259 @@ private fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        stringResource(R.string.settings_appearance),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.settings_oled), style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                stringResource(R.string.settings_oled_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(checked = oled, onCheckedChange = onOledChange)
-                    }
-                }
-            }
-
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        stringResource(R.string.settings_language),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Surface(
-                        onClick = { showLanguages = true },
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                languageLabel(language, context),
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Icon(
-                                Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        stringResource(R.string.settings_device),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    OutlinedTextField(
-                        value = aliasDraft,
-                        onValueChange = { aliasDraft = it },
-                        label = { Text(stringResource(R.string.settings_device_name)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = modelDraft,
-                        onValueChange = { modelDraft = it },
-                        label = { Text(stringResource(R.string.settings_device_model)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedButton(onClick = { onSaveDevice(aliasDraft, modelDraft) }) {
-                            Text(stringResource(R.string.action_save_name))
-                        }
-                        Text(
-                            stringResource(R.string.settings_version, context.packageName, BuildConfig.VERSION_NAME),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+            SettingsCard(title = stringResource(R.string.settings_device)) {
+                OutlinedTextField(
+                    value = aliasDraft,
+                    onValueChange = { aliasDraft = it },
+                    label = { Text(stringResource(R.string.settings_device_name)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = modelDraft,
+                    onValueChange = { modelDraft = it },
+                    label = { Text(stringResource(R.string.settings_device_model)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = { onSaveDevice(aliasDraft, modelDraft) }) {
+                        Text(stringResource(R.string.action_save_name))
                     }
                     Text(
-                        stringResource(R.string.settings_device_type),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(
-                            "mobile" to R.string.device_type_mobile,
-                            "desktop" to R.string.device_type_desktop,
-                            "web" to R.string.device_type_web,
-                            "server" to R.string.device_type_server,
-                        ).forEach { (key, label) ->
-                            FilterChip(
-                                selected = deviceType == key,
-                                onClick = { onDeviceTypeChange(key) },
-                                label = { Text(stringResource(label)) },
-                            )
-                        }
-                    }
-                    HorizontalDivider()
-                    Text(
-                        stringResource(R.string.settings_fingerprint),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    Text(
-                        fingerprint.chunked(8).joinToString(" ").take(140),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(fingerprint)) }) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.action_copy_fingerprint))
-                    }
-                }
-            }
-
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            stringResource(R.string.settings_pin_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.settings_pin_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(
-                            checked = pin.isNotEmpty(),
-                            onCheckedChange = { if (it) onTogglePin(true) else onTogglePin(false) },
-                        )
-                    }
-                    if (pin.isNotEmpty()) {
-                        Text(
-                            pin,
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.W800,
-                            letterSpacing = 6.sp,
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                        )
-                        Text(
-                            stringResource(R.string.settings_pin_session_note),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        stringResource(R.string.settings_receive),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.settings_service), style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                stringResource(R.string.settings_service_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(checked = serverRunning, onCheckedChange = onToggleService)
-                    }
-                    HorizontalDivider()
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.settings_auto_save), style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                stringResource(R.string.settings_auto_save_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(checked = quickSave, onCheckedChange = onQuickSaveChange)
-                    }
-                    HorizontalDivider()
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                stringResource(R.string.settings_auto_accept_favorites),
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                            Text(
-                                stringResource(R.string.settings_auto_accept_favorites_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Switch(checked = autoAcceptFavorites, onCheckedChange = onAutoAcceptFavoritesChange)
-                    }
-                    Text(
-                        stringResource(R.string.settings_protocol, port),
+                        stringResource(R.string.settings_version, context.packageName, BuildConfig.VERSION_NAME),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
-            if (showLanguages) {
-                val options = listOf(
-                    "" to context.getString(R.string.language_system),
-                    "en" to "English",
-                    "zh-CN" to "简体中文",
-                    "zh-TW" to "繁體中文",
-                    "ja" to "日本語",
+                SettingsChoiceRow(
+                    label = stringResource(R.string.settings_device_type),
+                    options = listOf(
+                        "mobile" to stringResource(R.string.device_type_mobile),
+                        "desktop" to stringResource(R.string.device_type_desktop),
+                        "web" to stringResource(R.string.device_type_web),
+                        "server" to stringResource(R.string.device_type_server),
+                    ),
+                    selected = deviceType,
+                    onSelect = onDeviceTypeChange,
                 )
-                AlertDialog(
-                    onDismissRequest = { showLanguages = false },
-                    title = { Text(stringResource(R.string.settings_language)) },
-                    text = {
-                        Column {
-                            options.forEach { (tag, label) ->
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .clip(MaterialTheme.shapes.medium)
-                                        .clickable {
-                                            showLanguages = false
-                                            onLanguageChange(tag)
-                                        }
-                                        .padding(vertical = 10.dp, horizontal = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    RadioButton(
-                                        selected = language == tag,
-                                        onClick = {
-                                            showLanguages = false
-                                            onLanguageChange(tag)
-                                        },
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(label, style = MaterialTheme.typography.bodyLarge)
+            }
+
+            SettingsCard(title = stringResource(R.string.settings_receive)) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_service),
+                    description = stringResource(R.string.settings_service_desc),
+                    checked = serverRunning,
+                    onCheckedChange = onToggleService,
+                )
+                HorizontalDivider()
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_auto_save),
+                    description = stringResource(R.string.settings_auto_save_desc),
+                    checked = quickSave,
+                    onCheckedChange = onQuickSaveChange,
+                )
+                HorizontalDivider()
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_auto_accept_favorites),
+                    description = stringResource(R.string.settings_auto_accept_favorites_desc),
+                    checked = autoAcceptFavorites,
+                    onCheckedChange = onAutoAcceptFavoritesChange,
+                )
+                HorizontalDivider()
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_pin_title),
+                    description = stringResource(R.string.settings_pin_desc),
+                    checked = pin.isNotEmpty(),
+                    onCheckedChange = onTogglePin,
+                )
+                if (pin.isNotEmpty()) {
+                    Text(
+                        pin,
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.W800,
+                        letterSpacing = 6.sp,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    )
+                    Text(
+                        stringResource(R.string.settings_pin_session_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    stringResource(R.string.settings_protocol, port),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            SettingsCard(title = stringResource(R.string.settings_appearance)) {
+                SettingsChoiceRow(
+                    label = stringResource(R.string.settings_theme),
+                    options = listOf(
+                        "system" to stringResource(R.string.theme_system),
+                        "light" to stringResource(R.string.theme_light),
+                        "dark" to stringResource(R.string.theme_dark),
+                    ),
+                    selected = themeMode,
+                    onSelect = onThemeModeChange,
+                )
+                HorizontalDivider()
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_oled),
+                    description = stringResource(R.string.settings_oled_desc),
+                    checked = oled,
+                    onCheckedChange = onOledChange,
+                )
+            }
+
+            SettingsCard(title = stringResource(R.string.settings_language)) {
+                Surface(
+                    onClick = { showLanguages = true },
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            languageLabel(language, context),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            SettingsCard(title = stringResource(R.string.settings_about)) {
+                Text(
+                    stringResource(R.string.settings_fingerprint),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Text(
+                    fingerprint.chunked(8).joinToString(" "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = { clipboard.setText(AnnotatedString(fingerprint)) }) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.action_copy_fingerprint))
+                }
+            }
+        }
+    }
+
+    if (showLanguages) {
+        val options = listOf(
+            "" to context.getString(R.string.language_system),
+            "en" to "English",
+            "zh-CN" to "简体中文",
+            "zh-TW" to "繁體中文",
+            "ja" to "日本語",
+        )
+        AlertDialog(
+            onDismissRequest = { showLanguages = false },
+            title = { Text(stringResource(R.string.settings_language)) },
+            text = {
+                Column {
+                    options.forEach { (tag, label) ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.medium)
+                                .clickable {
+                                    showLanguages = false
+                                    onLanguageChange(tag)
                                 }
-                            }
+                                .padding(vertical = 10.dp, horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = language == tag,
+                                onClick = {
+                                    showLanguages = false
+                                    onLanguageChange(tag)
+                                },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(label, style = MaterialTheme.typography.bodyLarge)
                         }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showLanguages = false }) {
-                            Text(stringResource(R.string.action_close))
-                        }
-                    },
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLanguages = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SettingsChoiceRow(
+    label: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (key, text) ->
+                FilterChip(
+                    selected = selected == key,
+                    onClick = { onSelect(key) },
+                    label = { Text(text) },
                 )
             }
         }
     }
 }
+
 
 @Composable
 private fun transferTitle(transfer: TransferSession): String {

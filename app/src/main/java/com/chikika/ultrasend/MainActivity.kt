@@ -32,8 +32,15 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleSharedIntent(intent)
 
         setContent {
-            val oled by UltraSendApp.container(this).settings.oled.collectAsStateWithLifecycle()
-            UltraSendTheme(oled = oled) {
+            val settings = UltraSendApp.container(this).settings
+            val oled by settings.oled.collectAsStateWithLifecycle()
+            val themeMode by settings.themeMode.collectAsStateWithLifecycle()
+            val dark = when (themeMode) {
+                "light" -> false
+                "dark" -> true
+                else -> androidx.compose.foundation.isSystemInDarkTheme()
+            }
+            UltraSendTheme(darkTheme = dark, oled = oled) {
                 UltraSendRoot()
             }
         }

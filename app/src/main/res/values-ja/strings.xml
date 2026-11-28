@@ -164,4 +164,10 @@
     <string name="device_type_desktop">パソコン</string>
     <string name="device_type_web">ブラウザー</string>
     <string name="device_type_server">サーバー</string>
+
+    <string name="settings_about">証明書</string>
+    <string name="settings_theme">テーマ</string>
+    <string name="theme_system">システムに従う</string>
+    <string name="theme_light">ライト</string>
+    <string name="theme_dark">ダーク</string>
 </resources>
