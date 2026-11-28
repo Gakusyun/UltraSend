@@ -7,7 +7,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
-import com.chikika.ultrasend.core.DeviceIdentity
+import androidx.core.content.FileProvider
+import com.chikika.ultrasend.BuildConfig
 import com.chikika.ultrasend.core.FileDto
 import com.chikika.ultrasend.core.IncomingFileRequest
 import com.chikika.ultrasend.core.LocalSendServer
@@ -35,15 +36,30 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 enum class TransferDirection { SEND, RECEIVE }
-enum class TransferStatus { PREPARING, WAITING, ACTIVE, COMPLETED, DECLINED, FAILED, CANCELLED }
+enum class TransferStatus { PREPARING, WAITING, WAITING_PIN, ACTIVE, COMPLETED, DECLINED, FAILED, CANCELLED }
 enum class TransferFileStatus { PENDING, ACTIVE, DONE, FAILED }
+
+enum class TransferError {
+    DECLINED,
+    BUSY,
+    PIN_REQUIRED,
+    NO_RESPONSE,
+    NO_FILES,
+    CONNECTION,
+    TRANSFER_FAILED,
+    CANCELLED_BY_PEER,
+    INTEGRITY,
+    UNKNOWN,
+}
 
 data class TransferFile(
     val id: String,
     val name: String,
     val size: Long,
+    val mime: String = "application/octet-stream",
     val progress: Long = 0,
     val status: TransferFileStatus = TransferFileStatus.PENDING,
+    val savedUri: String? = null,
 )
 
 data class TransferSession(
@@ -53,7 +69,7 @@ data class TransferSession(
     val peerFingerprint: String?,
     val status: TransferStatus,
     val files: List<TransferFile>,
-    val error: String? = null,
+    val error: TransferError? = null,
     val startedAt: Long = System.currentTimeMillis(),
     val sessionId: String? = null,
 )
@@ -63,13 +79,18 @@ data class IncomingPrompt(
     val responder: CompletableDeferred<Set<String>?>,
 )
 
+data class PinPrompt(
+    val transferId: String,
+    val peerName: String,
+    val attempt: Int,
+)
+
 /**
  * Owns both sides of transfers: answers prepare-upload, stores incoming files,
  * prepares outgoing sessions and reports progress to the UI.
  */
 class TransferManager(
     context: Context,
-    identity: DeviceIdentity,
     private val settings: SettingsRepository,
     private val client: PeerClient,
     private val localInfo: () -> RegisterDto,
@@ -79,6 +100,7 @@ class TransferManager(
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val notifier = IncomingNotifier(appContext)
 
     private val _transfers = MutableStateFlow<List<TransferSession>>(emptyList())
     val transfers: StateFlow<List<TransferSession>> = _transfers.asStateFlow()
@@ -86,9 +108,13 @@ class TransferManager(
     private val _incoming = MutableStateFlow<IncomingPrompt?>(null)
     val incoming: StateFlow<IncomingPrompt?> = _incoming.asStateFlow()
 
+    private val _pinPrompt = MutableStateFlow<PinPrompt?>(null)
+    val pinPrompt: StateFlow<PinPrompt?> = _pinPrompt.asStateFlow()
+
     private val receiving = ConcurrentHashMap<String, ReceivingSession>()
     private val sendJobs = ConcurrentHashMap<String, Job>()
-    private val sendSessions = ConcurrentHashMap<String, String>() // remote session id -> transfer id
+    private val sendSessions = ConcurrentHashMap<String, String>()
+    private val pinAnswers = ConcurrentHashMap<String, CompletableDeferred<String?>>()
     private val peersByFingerprint = ConcurrentHashMap<String, PeerDevice>()
     private val lastProgressAt = ConcurrentHashMap<String, Long>()
 
@@ -111,7 +137,9 @@ class TransferManager(
                 peerName = request.sender.alias,
                 peerFingerprint = request.senderFingerprint,
                 status = TransferStatus.WAITING,
-                files = shownFiles.map { TransferFile(it.id, it.fileName, it.size) },
+                files = shownFiles.map {
+                    TransferFile(it.id, it.fileName, it.size, it.fileType)
+                },
                 sessionId = request.sessionId,
             )
         )
@@ -126,23 +154,25 @@ class TransferManager(
         }
         val responder = CompletableDeferred<Set<String>?>()
         _incoming.value = IncomingPrompt(request, responder)
+        notifier.showIncoming(request)
         val decision = try {
             withTimeoutOrNull(115_000) { responder.await() }
         } finally {
             _incoming.value = null
+            notifier.cancelIncoming(request.sessionId)
         }
         if (decision == null) {
             val declined = responder.isCompleted
             updateSession(transferId) {
                 it.copy(
                     status = TransferStatus.DECLINED,
-                    error = if (declined) "Declined" else "Timed out",
+                    error = if (declined) TransferError.DECLINED else TransferError.NO_RESPONSE,
                 )
             }
             return null
         }
         if (decision.isEmpty()) {
-            updateSession(transferId) { it.copy(status = TransferStatus.DECLINED, error = "No files selected") }
+            updateSession(transferId) { it.copy(status = TransferStatus.DECLINED, error = TransferError.NO_FILES) }
             return emptySet()
         }
         receiving[request.sessionId] = ReceivingSession(
@@ -181,12 +211,13 @@ class TransferManager(
     override fun onUploadFinished(sessionId: String, fileId: String, success: Boolean) {
         val session = receiving[sessionId] ?: return
         val destination = session.pending.remove(fileId)
-        destination?.let { finalizeDestination(it, success) }
+        val savedUri = destination?.let { finalizeDestination(it, success) }
         val size = session.files[fileId]?.size ?: 0
         updateFile(session.transferId, fileId) {
             it.copy(
                 progress = if (success) size else it.progress,
                 status = if (success) TransferFileStatus.DONE else TransferFileStatus.FAILED,
+                savedUri = savedUri ?: it.savedUri,
             )
         }
     }
@@ -213,13 +244,26 @@ class TransferManager(
     override fun onCancelReceived(sessionId: String) {
         val transferId = sendSessions.remove(sessionId) ?: return
         sendJobs.remove(transferId)?.cancel()
-        updateSession(transferId) { it.copy(status = TransferStatus.CANCELLED, error = "Cancelled by peer") }
+        updateSession(transferId) {
+            it.copy(status = TransferStatus.CANCELLED, error = TransferError.CANCELLED_BY_PEER)
+        }
     }
 
-    fun respondToIncoming(accepted: Set<String>?) {
+    fun respondToIncoming(accepted: Set<String>?) = respondToIncoming(null, accepted)
+
+    fun respondToIncoming(sessionId: String?, accepted: Set<String>?) {
         val prompt = _incoming.value ?: return
+        if (sessionId != null && prompt.request.sessionId != sessionId) return
         if (!prompt.responder.isCompleted) prompt.responder.complete(accepted)
     }
+
+    fun acceptIncoming(sessionId: String) {
+        val prompt = _incoming.value ?: return
+        if (prompt.request.sessionId != sessionId) return
+        respondToIncoming(sessionId, prompt.request.files.keys)
+    }
+
+    fun declineIncoming(sessionId: String) = respondToIncoming(sessionId, null)
 
     fun cancelIncoming(sessionId: String) {
         val session = receiving.remove(sessionId) ?: return
@@ -230,13 +274,18 @@ class TransferManager(
 
     // ---- outgoing ----
 
-    fun send(peer: PeerDevice, uris: List<Uri>, pin: String? = null) {
+    fun send(peer: PeerDevice, uris: List<Uri>, initialPin: String? = null) {
         if (uris.isEmpty()) return
         rememberPeer(peer)
         val transferId = UUID.randomUUID().toString()
         val files = uris.map { uri ->
             val (name, size) = client.fileMetadata(resolver, uri)
-            TransferFile(UUID.randomUUID().toString(), name, size)
+            TransferFile(
+                id = UUID.randomUUID().toString(),
+                name = name,
+                size = size,
+                mime = resolver.getType(uri) ?: "application/octet-stream",
+            )
         }
         addSession(
             TransferSession(
@@ -250,99 +299,162 @@ class TransferManager(
         )
         val job = scope.launch {
             try {
-                runSend(transferId, peer, uris, files, pin)
+                runSend(transferId, peer, uris, files, initialPin)
             } catch (e: CancellationException) {
                 updateSession(transferId) { it.copy(status = TransferStatus.CANCELLED) }
                 throw e
             } catch (e: Exception) {
-                updateSession(transferId) { it.copy(status = TransferStatus.FAILED, error = e.message) }
+                updateSession(transferId) { it.copy(status = TransferStatus.FAILED, error = TransferError.UNKNOWN) }
             }
         }
         sendJobs[transferId] = job
         job.invokeOnCompletion { sendJobs.remove(transferId) }
     }
 
-    private suspend fun runSend(transferId: String, peer: PeerDevice, uris: List<Uri>, files: List<TransferFile>, pin: String?) {
+    private suspend fun runSend(
+        transferId: String,
+        peer: PeerDevice,
+        uris: List<Uri>,
+        files: List<TransferFile>,
+        initialPin: String?,
+    ) {
         val dtos = files.mapIndexed { index, file ->
             FileDto(
                 id = file.id,
                 fileName = file.name,
                 size = file.size,
-                fileType = resolver.getType(uris[index]) ?: "application/octet-stream",
+                fileType = file.mime,
             )
         }.associateBy { it.id }
-        val result = client.prepareUpload(peer, PrepareUploadRequestDto(localInfo(), dtos), pin = pin)
-        when (result) {
-            is PrepareResult.Declined -> {
-                updateSession(transferId) { it.copy(status = TransferStatus.DECLINED, error = "Declined by peer") }
-                return
-            }
-            is PrepareResult.Busy -> {
-                updateSession(transferId) { it.copy(status = TransferStatus.FAILED, error = "Peer is busy") }
-                return
-            }
-            is PrepareResult.PinRequired -> {
-                updateSession(transferId) { it.copy(status = TransferStatus.FAILED, error = "PIN required") }
-                return
-            }
-            is PrepareResult.Failed -> {
-                updateSession(transferId) { it.copy(status = TransferStatus.FAILED, error = result.message) }
-                return
-            }
-            PrepareResult.NoContent -> {
-                updateSession(transferId) { it.copy(status = TransferStatus.COMPLETED) }
-                return
-            }
-            is PrepareResult.Accepted -> {
-                sendSessions[result.sessionId] = transferId
-                updateSession(transferId) { it.copy(status = TransferStatus.ACTIVE, sessionId = result.sessionId) }
-                for ((index, file) in files.withIndex()) {
-                    val token = result.tokens[file.id] ?: continue
-                    val input = runCatching { resolver.openInputStream(uris[index]) }.getOrNull()
-                    if (input == null) {
-                        updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.FAILED) }
-                        continue
+        val payload = PrepareUploadRequestDto(localInfo(), dtos)
+
+        var pin = initialPin
+        var attempt = 0
+        while (true) {
+            when (val result = client.prepareUpload(peer, payload, pin)) {
+                is PrepareResult.PinRequired -> {
+                    if (attempt >= MAX_PIN_ATTEMPTS) {
+                        updateSession(transferId) {
+                            it.copy(status = TransferStatus.FAILED, error = TransferError.PIN_REQUIRED)
+                        }
+                        return
                     }
-                    updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.ACTIVE, progress = 0) }
-                    val upload = client.upload(
-                        peer = peer,
-                        sessionId = result.sessionId,
-                        fileId = file.id,
-                        token = token,
-                        input = input,
-                        contentLength = file.size,
-                        fileName = file.name,
-                    ) { copied ->
-                        updateFile(transferId, file.id) { current ->
-                            if (copied - current.progress >= PROGRESS_STEP || copied >= current.size) {
-                                current.copy(progress = copied)
-                            } else current
-                        }
+                    updateSession(transferId) { it.copy(status = TransferStatus.WAITING_PIN) }
+                    val answer = CompletableDeferred<String?>()
+                    pinAnswers[transferId] = answer
+                    _pinPrompt.value = PinPrompt(transferId, peer.alias, attempt)
+                    val entered = try {
+                        answer.await()
+                    } finally {
+                        if (_pinPrompt.value?.transferId == transferId) _pinPrompt.value = null
+                        pinAnswers.remove(transferId)
                     }
-                    when (upload) {
-                        UploadResult.Success -> updateFile(transferId, file.id) {
-                            it.copy(status = TransferFileStatus.DONE, progress = file.size)
-                        }
-                        UploadResult.Cancelled -> {
-                            updateSession(transferId) { it.copy(status = TransferStatus.CANCELLED) }
-                            runCatching { client.cancel(peer, result.sessionId) }
-                            return
-                        }
-                        is UploadResult.Failed -> {
-                            updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.FAILED) }
-                            updateSession(transferId) { it.copy(status = TransferStatus.FAILED, error = upload.message) }
-                            return
-                        }
+                    if (entered.isNullOrBlank()) {
+                        updateSession(transferId) { it.copy(status = TransferStatus.CANCELLED) }
+                        return
                     }
+                    pin = entered
+                    attempt++
+                    updateSession(transferId) { it.copy(status = TransferStatus.PREPARING) }
                 }
-                updateSession(transferId) { it.copy(status = TransferStatus.COMPLETED) }
+                is PrepareResult.Declined -> {
+                    updateSession(transferId) {
+                        it.copy(status = TransferStatus.DECLINED, error = TransferError.DECLINED)
+                    }
+                    return
+                }
+                is PrepareResult.Busy -> {
+                    updateSession(transferId) {
+                        it.copy(status = TransferStatus.FAILED, error = TransferError.BUSY)
+                    }
+                    return
+                }
+                is PrepareResult.Failed -> {
+                    updateSession(transferId) {
+                        it.copy(status = TransferStatus.FAILED, error = TransferError.CONNECTION)
+                    }
+                    return
+                }
+                PrepareResult.NoContent -> {
+                    updateSession(transferId) { it.copy(status = TransferStatus.COMPLETED) }
+                    return
+                }
+                is PrepareResult.Accepted -> {
+                    uploadAccepted(transferId, peer, uris, files, result)
+                    return
+                }
             }
         }
+    }
+
+    private suspend fun uploadAccepted(
+        transferId: String,
+        peer: PeerDevice,
+        uris: List<Uri>,
+        files: List<TransferFile>,
+        accepted: PrepareResult.Accepted,
+    ) {
+        sendSessions[accepted.sessionId] = transferId
+        updateSession(transferId) { it.copy(status = TransferStatus.ACTIVE, sessionId = accepted.sessionId) }
+        for ((index, file) in files.withIndex()) {
+            val token = accepted.tokens[file.id] ?: continue
+            val input = runCatching { resolver.openInputStream(uris[index]) }.getOrNull()
+            if (input == null) {
+                updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.FAILED) }
+                continue
+            }
+            updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.ACTIVE, progress = 0) }
+            val upload = client.upload(
+                peer = peer,
+                sessionId = accepted.sessionId,
+                fileId = file.id,
+                token = token,
+                input = input,
+                contentLength = file.size,
+                fileName = file.name,
+            ) { copied ->
+                updateFile(transferId, file.id) { current ->
+                    if (copied - current.progress >= PROGRESS_STEP || copied >= current.size) {
+                        current.copy(progress = copied)
+                    } else current
+                }
+            }
+            when (upload) {
+                UploadResult.Success -> updateFile(transferId, file.id) {
+                    it.copy(status = TransferFileStatus.DONE, progress = file.size)
+                }
+                UploadResult.Cancelled -> {
+                    updateSession(transferId) { it.copy(status = TransferStatus.CANCELLED) }
+                    runCatching { client.cancel(peer, accepted.sessionId) }
+                    return
+                }
+                is UploadResult.Failed -> {
+                    updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.FAILED) }
+                    updateSession(transferId) {
+                        it.copy(status = TransferStatus.FAILED, error = TransferError.TRANSFER_FAILED)
+                    }
+                    return
+                }
+            }
+        }
+        updateSession(transferId) { it.copy(status = TransferStatus.COMPLETED) }
+    }
+
+    fun submitPin(pin: String) {
+        val prompt = _pinPrompt.value ?: return
+        pinAnswers[prompt.transferId]?.complete(pin)
+    }
+
+    fun cancelPin() {
+        val prompt = _pinPrompt.value ?: return
+        pinAnswers[prompt.transferId]?.complete(null)
     }
 
     fun cancelTransfer(transferId: String) {
         val session = _transfers.value.firstOrNull { it.id == transferId } ?: return
         sendJobs.remove(transferId)?.cancel()
+        pinAnswers.remove(transferId)?.complete(null)
+        if (_pinPrompt.value?.transferId == transferId) _pinPrompt.value = null
         if (session.direction == TransferDirection.SEND) {
             val remoteSession = session.sessionId
             val peer = session.peerFingerprint?.let { peersByFingerprint[it] }
@@ -361,7 +473,8 @@ class TransferManager(
 
     fun clearFinished() {
         _transfers.value = _transfers.value.filter {
-            it.status == TransferStatus.ACTIVE || it.status == TransferStatus.WAITING || it.status == TransferStatus.PREPARING
+            it.status == TransferStatus.ACTIVE || it.status == TransferStatus.WAITING ||
+                it.status == TransferStatus.PREPARING || it.status == TransferStatus.WAITING_PIN
         }
     }
 
@@ -410,18 +523,31 @@ class TransferManager(
         }
     }
 
-    private fun finalizeDestination(destination: Destination, success: Boolean) {
+    /** Returns the content URI of the saved file, if it was completed successfully. */
+    private fun finalizeDestination(destination: Destination, success: Boolean): String? {
         runCatching { destination.output.close() }
         val uri = destination.uri
         if (uri != null) {
             if (success) {
                 val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                 runCatching { resolver.update(uri, values, null, null) }
-            } else {
-                runCatching { resolver.delete(uri, null, null) }
+                return uri.toString()
             }
-        } else if (!success) {
+            runCatching { resolver.delete(uri, null, null) }
+            return null
+        }
+        if (!success) {
             destination.file?.delete()
+            return null
+        }
+        return destination.file?.let {
+            runCatching {
+                FileProvider.getUriForFile(
+                    appContext,
+                    "${BuildConfig.APPLICATION_ID}.files",
+                    it,
+                ).toString()
+            }.getOrNull()
         }
     }
 
@@ -451,5 +577,6 @@ class TransferManager(
         private const val TAG = "TransferManager"
         private const val PROGRESS_INTERVAL_MS = 100L
         private const val PROGRESS_STEP = 128L * 1024
+        private const val MAX_PIN_ATTEMPTS = 3
     }
 }

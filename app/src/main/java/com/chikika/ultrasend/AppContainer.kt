@@ -1,8 +1,7 @@
 package com.chikika.ultrasend
 
 import android.content.Context
-import android.net.ConnectivityManager
-import android.os.Build
+import android.net.Uri
 import com.chikika.ultrasend.core.DEFAULT_PORT
 import com.chikika.ultrasend.core.DeviceIdentity
 import com.chikika.ultrasend.core.DiscoveryService
@@ -12,8 +11,11 @@ import com.chikika.ultrasend.core.PROTOCOL_VERSION
 import com.chikika.ultrasend.core.PeerClient
 import com.chikika.ultrasend.core.PeerDevice
 import com.chikika.ultrasend.core.RegisterDto
+import com.chikika.ultrasend.core.WebShareServer
 import com.chikika.ultrasend.data.SettingsRepository
+import com.chikika.ultrasend.data.TransferDirection
 import com.chikika.ultrasend.data.TransferManager
+import com.chikika.ultrasend.data.TransferStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,12 +27,22 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import java.util.UUID
 
 data class ServerState(
     val running: Boolean = false,
     val port: Int = DEFAULT_PORT,
     val addresses: List<String> = emptyList(),
     val error: String? = null,
+)
+
+data class WebShareState(
+    val url: String,
+    val pairUrl: String,
+    val code: String,
+    val fileCount: Int,
+    val port: Int,
+    val reachableOverWifi: Boolean,
 )
 
 class AppContainer(context: Context) {
@@ -47,9 +59,20 @@ class AppContainer(context: Context) {
     private val _serverState = MutableStateFlow(ServerState())
     val serverState: StateFlow<ServerState> = _serverState.asStateFlow()
 
+    /** Files handed to us by ACTION_SEND / ACTION_SEND_MULTIPLE. */
+    private val _pendingShare = MutableStateFlow<List<Uri>>(emptyList())
+    val pendingShare: StateFlow<List<Uri>> = _pendingShare.asStateFlow()
+
+    private val _webShare = MutableStateFlow<WebShareState?>(null)
+    val webShare: StateFlow<WebShareState?> = _webShare.asStateFlow()
+
+    private val _webSharePending = MutableStateFlow<List<WebShareServer.BrowserAccessRequest>>(emptyList())
+    val webSharePending: StateFlow<List<WebShareServer.BrowserAccessRequest>> = _webSharePending.asStateFlow()
+
+    private var webShareServer: WebShareServer? = null
+
     val transfers = TransferManager(
         context = context,
-        identity = identity,
         settings = settings,
         client = client,
         localInfo = ::localInfo,
@@ -125,18 +148,105 @@ class AppContainer(context: Context) {
         }
     }
 
+    fun acceptIncoming(sessionId: String) = transfers.acceptIncoming(sessionId)
+
+    fun declineIncoming(sessionId: String) = transfers.declineIncoming(sessionId)
+
     fun cancelTransfer(transferId: String) {
         val session = transfers.transfers.value.firstOrNull { it.id == transferId } ?: return
         when {
-            session.direction == com.chikika.ultrasend.data.TransferDirection.RECEIVE &&
-                session.status == com.chikika.ultrasend.data.TransferStatus.WAITING -> transfers.respondToIncoming(null)
-            session.direction == com.chikika.ultrasend.data.TransferDirection.RECEIVE &&
-                session.sessionId != null -> {
+            session.direction == TransferDirection.RECEIVE &&
+                (session.status == TransferStatus.WAITING || session.status == TransferStatus.WAITING_PIN) ->
+                transfers.respondToIncoming(session.sessionId, null)
+            session.direction == TransferDirection.RECEIVE && session.sessionId != null -> {
                 server.cancelSession(session.sessionId)
                 transfers.markCancelled(transferId)
             }
             else -> transfers.cancelTransfer(transferId)
         }
+    }
+
+    // ---- share intent ----
+
+    fun offerSharedUris(uris: List<Uri>) {
+        if (uris.isNotEmpty()) _pendingShare.value = uris
+    }
+
+    fun consumeSharedUris() {
+        _pendingShare.value = emptyList()
+    }
+
+    // ---- browser sharing ----
+
+    fun startWebShare(uris: List<Uri>, onResult: (Boolean) -> Unit = {}) {
+        if (uris.isEmpty()) {
+            onResult(false)
+            return
+        }
+        scope.launch {
+            stopWebShareInternal()
+            val files = uris.mapNotNull { uri ->
+                val (name, size) = runCatching { client.fileMetadata(appContext.contentResolver, uri) }
+                    .getOrNull() ?: return@mapNotNull null
+                WebShareServer.ShareFile(
+                    id = UUID.randomUUID().toString(),
+                    name = name,
+                    size = size,
+                    mime = runCatching { appContext.contentResolver.getType(uri) }.getOrNull()
+                        ?: "application/octet-stream",
+                    uri = uri,
+                )
+            }
+            if (files.isEmpty()) {
+                onResult(false)
+                return@launch
+            }
+            val server = WebShareServer(
+                context = appContext,
+                senderAlias = settings.alias.value,
+                files = files,
+                onPendingChanged = { _webSharePending.value = it },
+            )
+            try {
+                val webPort = server.start()
+                webShareServer = server
+                val addresses = localAddressesStatic()
+                val host = addresses.firstOrNull { isPrivate(it) } ?: addresses.firstOrNull()
+                val resolvedHost = host ?: "127.0.0.1"
+                _webShare.value = WebShareState(
+                    url = server.indexUrl(resolvedHost),
+                    pairUrl = server.pairUrl(resolvedHost),
+                    code = server.code,
+                    fileCount = files.size,
+                    port = webPort,
+                    reachableOverWifi = host != null && isPrivate(host),
+                )
+                onResult(true)
+            } catch (e: Exception) {
+                server.stop()
+                _webShare.value = null
+                onResult(false)
+            }
+        }
+    }
+
+    fun stopWebShare() {
+        scope.launch { stopWebShareInternal() }
+    }
+
+    fun approveBrowser(clientId: String) {
+        webShareServer?.approve(clientId)
+    }
+
+    fun denyBrowser(clientId: String) {
+        webShareServer?.deny(clientId)
+    }
+
+    private fun stopWebShareInternal() {
+        webShareServer?.stop()
+        webShareServer = null
+        _webShare.value = null
+        _webSharePending.value = emptyList()
     }
 
     private fun onPeer(peer: PeerDevice) {
@@ -167,6 +277,14 @@ class AppContainer(context: Context) {
                     .mapNotNull { it.hostAddress }
                     .distinct()
             }.getOrDefault(emptyList())
+        }
+
+        private fun isPrivate(address: String): Boolean {
+            val parts = address.split('.').mapNotNull { it.toIntOrNull() }
+            if (parts.size != 4) return false
+            val a = parts[0]
+            val b = parts[1]
+            return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
         }
     }
 }

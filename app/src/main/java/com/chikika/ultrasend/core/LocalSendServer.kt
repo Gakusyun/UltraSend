@@ -8,6 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -77,6 +79,7 @@ class LocalSendServer(
     @Volatile
     private var pendingSessionId: String? = null
     private var pendingJob: Job? = null
+    private var pendingSince: Long = 0
     private var active: UploadSession? = null
 
     /** The port the server is listening on, or 0 when stopped. */
@@ -108,8 +111,37 @@ class LocalSendServer(
         val socket = serverSocket ?: throw IllegalStateException("No free port", lastError)
         isRunning = true
         scope.launch { acceptLoop(socket) }
+        scope.launch { cleanupLoop() }
         Log.i(TAG, "Listening on https://0.0.0.0:$port")
         return port
+    }
+
+    /**
+     * Frees sessions whose sender vanished. A killed sender leaves no one to
+     * upload the accepted files, and LocalSend only allows one session.
+     */
+    private suspend fun cleanupLoop() {
+        while (isRunning) {
+            delay(CLEANUP_INTERVAL_MS)
+            var ended: String? = null
+            var stalePending: Job? = null
+            val now = System.currentTimeMillis()
+            sessionLock.withLock {
+                val current = active
+                if (current != null && now - current.lastActivity > ACTIVE_IDLE_TIMEOUT_MS) {
+                    current.cancelled = true
+                    active = null
+                    ended = current.id
+                }
+                if (pendingSessionId != null && now - pendingSince > DECISION_TIMEOUT_MS + 15_000) {
+                    pendingSessionId = null
+                    stalePending = pendingJob
+                    pendingJob = null
+                }
+            }
+            stalePending?.cancel()
+            ended?.let { delegate.onSessionEnd(it) }
+        }
     }
 
     private suspend fun acceptLoop(socket: ServerSocket) {
@@ -251,6 +283,7 @@ class LocalSendServer(
             }
             pendingSessionId = sessionId
             pendingJob = job
+            pendingSince = System.currentTimeMillis()
         }
 
         val accepted: Set<String>? = try {
@@ -298,6 +331,7 @@ class LocalSendServer(
                     files = sessionFiles,
                     tokens = tokens,
                     remaining = tokens.keys.toMutableSet(),
+                    lastActivity = System.currentTimeMillis(),
                 )
             }
         }
@@ -343,6 +377,7 @@ class LocalSendServer(
         }
 
         val file = session.files.getValue(fileId)
+        session.lastActivity = System.currentTimeMillis()
         val target = delegate.openUploadTarget(sessionId, file)
         if (target == null) {
             respondEmpty(output, 500)
@@ -360,6 +395,7 @@ class LocalSendServer(
             var copiedTotal = 0L
             copyBody(bodyStream, target, digest) { copied ->
                 copiedTotal = copied
+                session.lastActivity = System.currentTimeMillis()
                 delegate.onUploadProgress(sessionId, fileId, copied)
             }
             if (file.size > 0 && copiedTotal != file.size) {
@@ -657,6 +693,8 @@ class LocalSendServer(
         private const val MAX_JSON_BODY = 2 * 1024 * 1024
         private const val SOCKET_TIMEOUT_MS = 120_000
         private const val DECISION_TIMEOUT_MS = 120_000L
+        private const val ACTIVE_IDLE_TIMEOUT_MS = 90_000L
+        private const val CLEANUP_INTERVAL_MS = 20_000L
         private const val BUFFER_SIZE = 64 * 1024
     }
 }
@@ -667,6 +705,7 @@ private class UploadSession(
     val files: Map<String, FileDto>,
     val tokens: Map<String, String>,
     val remaining: MutableSet<String>,
+    @Volatile var lastActivity: Long = System.currentTimeMillis(),
     @Volatile var cancelled: Boolean = false,
 )
 

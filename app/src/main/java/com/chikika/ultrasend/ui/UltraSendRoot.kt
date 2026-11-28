@@ -1,9 +1,16 @@
 package com.chikika.ultrasend.ui
 
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,12 +29,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Devices
@@ -34,6 +46,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
@@ -46,11 +59,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FloatingActionButtonMenu
+import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -63,6 +80,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -75,27 +93,41 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.chikika.ultrasend.AppContainer
+import com.chikika.ultrasend.BuildConfig
+import com.chikika.ultrasend.R
 import com.chikika.ultrasend.ServerState
 import com.chikika.ultrasend.UltraSendApp
+import com.chikika.ultrasend.WebShareState
+import com.chikika.ultrasend.core.PeerDevice
 import com.chikika.ultrasend.data.IncomingPrompt
+import com.chikika.ultrasend.data.PinPrompt
 import com.chikika.ultrasend.data.TransferDirection
+import com.chikika.ultrasend.data.TransferError
 import com.chikika.ultrasend.data.TransferFile
 import com.chikika.ultrasend.data.TransferFileStatus
 import com.chikika.ultrasend.data.TransferSession
 import com.chikika.ultrasend.data.TransferStatus
-import com.chikika.ultrasend.core.PeerDevice
-import com.chikika.ultrasend.core.sha256Hex
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -107,41 +139,64 @@ fun UltraSendRoot() {
     val peers by container.peers.collectAsStateWithLifecycle()
     val transfers by container.transfers.transfers.collectAsStateWithLifecycle()
     val incoming by container.transfers.incoming.collectAsStateWithLifecycle()
+    val pinPrompt by container.transfers.pinPrompt.collectAsStateWithLifecycle()
     val serverState by container.serverState.collectAsStateWithLifecycle()
     val alias by container.settings.alias.collectAsStateWithLifecycle()
     val pin by container.settings.pin.collectAsStateWithLifecycle()
     val quickSave by container.settings.quickSave.collectAsStateWithLifecycle()
+    val webShare by container.webShare.collectAsStateWithLifecycle()
+    val webSharePending by container.webSharePending.collectAsStateWithLifecycle()
+    val sharedUris by container.pendingShare.collectAsStateWithLifecycle()
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var pendingUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var showPeerSheet by remember { mutableStateOf(false) }
     var targetPeer by remember { mutableStateOf<PeerDevice?>(null) }
     var selectedTransferId by remember { mutableStateOf<String?>(null) }
-    var pinDraft by remember { mutableStateOf("") }
     var showAddDialog by remember { mutableStateOf(false) }
+    var showWebShare by remember { mutableStateOf(false) }
+    var pickMode by remember { mutableStateOf(PickMode.PEER) }
     var addHost by rememberSaveable { mutableStateOf("") }
     var addPort by rememberSaveable { mutableStateOf("53317") }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    fun sendTo(peer: PeerDevice, uris: List<Uri>, pin: String? = null) {
+    fun sendTo(peer: PeerDevice, uris: List<Uri>) {
         if (uris.isEmpty()) return
-        container.transfers.send(peer, uris, pin)
-        scope.launch { snackbarHostState.showSnackbar("正在发送给 ${peer.alias}") }
+        container.transfers.send(peer, uris)
+        scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.snack_sending_to, peer.alias)) }
+    }
+
+    LaunchedEffect(sharedUris) {
+        if (sharedUris.isNotEmpty()) {
+            pendingUris = sharedUris
+            showPeerSheet = true
+            container.consumeSharedUris()
+        }
+    }
+
+    LaunchedEffect(webShare?.url) {
+        if (webShare != null) showWebShare = true
     }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val picked = uris.take(20)
         if (picked.isEmpty()) return@rememberLauncherForActivityResult
         val peer = targetPeer
+        val mode = pickMode
         targetPeer = null
-        if (peer != null) {
-            sendTo(peer, picked)
-        } else if (peers.isEmpty()) {
-            scope.launch { snackbarHostState.showSnackbar("未发现附近设备，请稍后再试") }
-        } else {
-            pendingUris = picked
-            showPeerSheet = true
+        pickMode = PickMode.PEER
+        when {
+            mode == PickMode.WEB -> container.startWebShare(picked) { ok ->
+                scope.launch {
+                    if (!ok) snackbarHostState.showSnackbar(context.getString(R.string.snack_web_share_failed))
+                }
+            }
+            peer != null -> sendTo(peer, picked)
+            else -> {
+                pendingUris = picked
+                showPeerSheet = true
+            }
         }
     }
 
@@ -164,13 +219,20 @@ fun UltraSendRoot() {
             peers = peers,
             transfers = transfers,
             serverState = serverState,
+            webShare = webShare,
             onOpenSettings = { showSettings = true },
             onRefresh = {
                 container.announce()
-                scope.launch { snackbarHostState.showSnackbar("正在搜索附近设备…") }
+                scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.snack_searching)) }
             },
             onPickFiles = {
                 targetPeer = null
+                pickMode = PickMode.PEER
+                picker.launch(arrayOf("*/*"))
+            },
+            onPickForBrowser = {
+                targetPeer = null
+                pickMode = PickMode.WEB
                 picker.launch(arrayOf("*/*"))
             },
             onSendToPeer = { peer ->
@@ -180,6 +242,7 @@ fun UltraSendRoot() {
             onShowTransfer = { selectedTransferId = it },
             onCancelTransfer = container::cancelTransfer,
             onAddDevice = { showAddDialog = true },
+            onShowWebShare = { showWebShare = true },
             snackbarHostState = snackbarHostState,
         )
     }
@@ -187,24 +250,24 @@ fun UltraSendRoot() {
     if (showAddDialog) {
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
-            title = { Text("通过 IP 添加设备") },
+            title = { Text(stringResource(R.string.add_device_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "对方的 IP 地址与端口（默认 53317）",
+                        stringResource(R.string.add_device_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
                         value = addHost,
                         onValueChange = { addHost = it.trim() },
-                        label = { Text("IP 地址") },
+                        label = { Text(stringResource(R.string.field_ip)) },
                         singleLine = true,
                     )
                     OutlinedTextField(
                         value = addPort,
                         onValueChange = { addPort = it.filter(Char::isDigit).take(5) },
-                        label = { Text("端口") },
+                        label = { Text(stringResource(R.string.field_port)) },
                         singleLine = true,
                     )
                 }
@@ -218,64 +281,82 @@ fun UltraSendRoot() {
                             showAddDialog = false
                             container.addDevice(host, port) { ok ->
                                 scope.launch {
-                                    snackbarHostState.showSnackbar(if (ok) "设备已添加" else "无法连接到该设备")
+                                    snackbarHostState.showSnackbar(
+                                        context.getString(if (ok) R.string.snack_device_added else R.string.snack_connect_failed)
+                                    )
                                 }
                             }
                         }
                     }
-                ) { Text("添加") }
+                ) { Text(stringResource(R.string.action_add)) }
             },
-            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text("取消") } },
+            dismissButton = {
+                TextButton(onClick = { showAddDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
         )
     }
 
     if (showPeerSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(onDismissRequest = { showPeerSheet = false }, sheetState = sheetState) {
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-                Text("发送到", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = pinDraft,
-                    onValueChange = { pinDraft = it.filter(Char::isDigit).take(6) },
-                    label = { Text("对方 PIN（如未设置可留空）") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(12.dp))
-                peers.forEach { peer ->
-                    Surface(
-                        onClick = {
-                            showPeerSheet = false
-                            sendTo(peer, pendingUris, pinDraft.ifBlank { null })
-                            pendingUris = emptyList()
-                        },
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                    ) {
-                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                            DeviceAvatar(peer)
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(peer.alias, style = MaterialTheme.typography.titleMedium)
-                                Text(peer.displayModel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Icon(Icons.Rounded.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        ModalBottomSheet(
+            onDismissRequest = { showPeerSheet = false },
+            sheetState = sheetState,
+        ) {
+            PeerSheet(
+                peers = peers,
+                hasFiles = pendingUris.isNotEmpty(),
+                onPeer = { peer ->
+                    showPeerSheet = false
+                    sendTo(peer, pendingUris)
+                    pendingUris = emptyList()
+                },
+                onBrowserShare = {
+                    showPeerSheet = false
+                    container.startWebShare(pendingUris) { ok ->
+                        scope.launch {
+                            if (!ok) snackbarHostState.showSnackbar(context.getString(R.string.snack_web_share_failed))
                         }
                     }
-                }
-            }
+                    pendingUris = emptyList()
+                },
+            )
         }
     }
 
     incoming?.let { prompt ->
         IncomingDialog(
             prompt = prompt,
-            onAccept = { container.transfers.respondToIncoming(prompt.request.files.keys) },
-            onDecline = { container.transfers.respondToIncoming(null) },
+            onAccept = { container.transfers.acceptIncoming(prompt.request.sessionId) },
+            onDecline = { container.transfers.declineIncoming(prompt.request.sessionId) },
+        )
+    }
+
+    pinPrompt?.let { prompt ->
+        PinDialog(
+            prompt = prompt,
+            onSubmit = { container.transfers.submitPin(it) },
+            onDismiss = { container.transfers.cancelPin() },
+        )
+    }
+
+    if (webShare != null && webSharePending.isNotEmpty()) {
+        val request = webSharePending.first()
+        AlertDialog(
+            onDismissRequest = { container.denyBrowser(request.clientId) },
+            title = { Text(stringResource(R.string.web_access_title)) },
+            text = { Text(stringResource(R.string.web_access_text)) },
+            confirmButton = {
+                Button(onClick = { container.approveBrowser(request.clientId) }) {
+                    Text(stringResource(R.string.web_access_allow))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { container.denyBrowser(request.clientId) }) {
+                    Text(stringResource(R.string.web_access_deny))
+                }
+            },
         )
     }
 
@@ -287,58 +368,89 @@ fun UltraSendRoot() {
             onCancel = { container.cancelTransfer(selected.id) },
         )
     }
+
+    if (showWebShare && webShare != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showWebShare = false },
+            sheetState = sheetState,
+        ) {
+            WebShareContent(
+                state = webShare!!,
+                onCopy = { url ->
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("UltraSend", url))
+                    scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.snack_link_copied)) }
+                },
+                onStop = {
+                    container.stopWebShare()
+                    showWebShare = false
+                },
+            )
+        }
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HomeScreen(
     alias: String,
     peers: List<PeerDevice>,
     transfers: List<TransferSession>,
     serverState: ServerState,
+    webShare: WebShareState?,
     onOpenSettings: () -> Unit,
     onRefresh: () -> Unit,
     onPickFiles: () -> Unit,
+    onPickForBrowser: () -> Unit,
     onSendToPeer: (PeerDevice) -> Unit,
     onShowTransfer: (String) -> Unit,
     onCancelTransfer: (String) -> Unit,
     onAddDevice: () -> Unit,
+    onShowWebShare: () -> Unit,
     snackbarHostState: SnackbarHostState,
 ) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("UltraSend", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            if (serverState.running) "在线 · 端口 ${serverState.port}" else "服务未启动",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (serverState.running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+        floatingActionButton = {
+            var fabExpanded by remember { mutableStateOf(false) }
+            FloatingActionButtonMenu(
+                expanded = fabExpanded,
+                button = {
+                    ToggleFloatingActionButton(
+                        checked = fabExpanded,
+                        onCheckedChange = { fabExpanded = it },
+                    ) {
+                        Icon(
+                            if (fabExpanded) Icons.Rounded.Close else Icons.Rounded.Add,
+                            contentDescription = if (fabExpanded) {
+                                stringResource(R.string.action_close)
+                            } else {
+                                stringResource(R.string.action_send_files)
+                            },
                         )
                     }
                 },
-                actions = {
-                    IconButton(onClick = onAddDevice) {
-                        Icon(Icons.Rounded.Add, contentDescription = "通过 IP 添加")
-                    }
-                    IconButton(onClick = onRefresh) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "刷新")
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Rounded.Settings, contentDescription = "设置")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onPickFiles,
-                icon = { Icon(Icons.Rounded.UploadFile, contentDescription = null) },
-                text = { Text("发送文件") },
-            )
+            ) {
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabExpanded = false
+                        onPickForBrowser()
+                    },
+                    text = { Text(stringResource(R.string.web_share_entry)) },
+                    icon = { Icon(Icons.Rounded.Public, contentDescription = null) },
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabExpanded = false
+                        onPickFiles()
+                    },
+                    text = { Text(stringResource(R.string.action_send_files)) },
+                    icon = { Icon(Icons.Rounded.UploadFile, contentDescription = null) },
+                )
+            }
         },
     ) { padding ->
         LazyColumn(
@@ -349,11 +461,34 @@ private fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                StatusCard(alias = alias, serverState = serverState, peerCount = peers.size)
+                HomeHeader(
+                    serverState = serverState,
+                    onAddDevice = onAddDevice,
+                    onRefresh = onRefresh,
+                    onOpenSettings = onOpenSettings,
+                )
             }
 
             item {
-                SectionHeader(title = "附近设备", count = peers.size, onRefresh = onRefresh)
+                StatusCard(alias = alias, serverState = serverState)
+            }
+
+            item {
+                StatsRow(deviceCount = peers.size, transferCount = transfers.size)
+            }
+
+            if (webShare != null) {
+                item {
+                    WebShareBanner(webShare = webShare, onClick = onShowWebShare)
+                }
+            }
+
+            item {
+                SectionHeader(
+                    title = stringResource(R.string.section_devices),
+                    count = peers.size,
+                    onRefresh = onRefresh,
+                )
             }
 
             if (peers.isEmpty()) {
@@ -367,7 +502,11 @@ private fun HomeScreen(
             if (transfers.isNotEmpty()) {
                 item {
                     Spacer(Modifier.height(8.dp))
-                    SectionHeader(title = "传输记录", count = transfers.size, onRefresh = null)
+                    SectionHeader(
+                        title = stringResource(R.string.section_transfers),
+                        count = transfers.size,
+                        onRefresh = null,
+                    )
                 }
                 items(transfers, key = { it.id }) { transfer ->
                     TransferRow(
@@ -382,54 +521,184 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun StatusCard(alias: String, serverState: ServerState, peerCount: Int) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-        modifier = Modifier.fillMaxWidth(),
+private fun HomeHeader(
+    serverState: ServerState,
+    onAddDevice: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        Column(Modifier.padding(20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .then(Modifier)
-                ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
-                        shape = CircleShape,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Icon(
-                            Icons.Rounded.Wifi,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(10.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(alias, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (serverState.running) "本机已就绪，可被发现" else (serverState.error ?: "服务未启动"),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.app_name),
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.W300,
+                letterSpacing = (-1).sp,
+            )
+            Text(
+                if (serverState.running) {
+                    stringResource(R.string.status_online, serverState.port)
+                } else {
+                    stringResource(R.string.status_offline)
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (serverState.running) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.error,
+            )
+        }
+        IconButton(onClick = onAddDevice) {
+            Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.action_add_device))
+        }
+        IconButton(onClick = onRefresh) {
+            Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.action_refresh))
+        }
+        IconButton(onClick = onOpenSettings) {
+            Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))
+        }
+    }
+}
+
+@Composable
+private fun StatsRow(deviceCount: Int, transferCount: Int) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatCard(value = deviceCount, label = stringResource(R.string.stat_devices), modifier = Modifier.weight(1f))
+        StatCard(value = transferCount, label = stringResource(R.string.stat_transfers), modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun StatCard(value: Int, label: String, modifier: Modifier = Modifier) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(26.dp),
+        modifier = modifier,
+    ) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 18.dp)) {
+            Text(
+                value.toString(),
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.W800,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusCard(alias: String, serverState: ServerState) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(32.dp))
+            .background(colors.primaryContainer)
+    ) {
+        Canvas(
+            Modifier
+                .align(Alignment.TopEnd)
+                .size(220.dp)
+        ) {
+            val center = Offset(size.width * 0.62f, size.height * 0.38f)
+            val ring = colors.onPrimaryContainer.copy(alpha = 0.10f)
+            drawCircle(color = ring, radius = size.minDimension * 0.48f, center = center, style = Stroke(2.dp.toPx()))
+            drawCircle(color = ring, radius = size.minDimension * 0.32f, center = center, style = Stroke(2.dp.toPx()))
+            drawCircle(color = colors.onPrimaryContainer.copy(alpha = 0.08f), radius = size.minDimension * 0.14f, center = center)
+            drawCircle(
+                color = ring,
+                radius = size.minDimension * 0.42f,
+                center = center,
+                style = Stroke(
+                    width = 2.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 14f)),
+                ),
+            )
+        }
+        Column(Modifier.padding(24.dp)) {
+            Surface(
+                color = colors.onPrimaryContainer.copy(alpha = 0.10f),
+                shape = RoundedCornerShape(12.dp),
+            ) {
                 Text(
-                    "$peerCount",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
+                    stringResource(R.string.stat_lan),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                 )
             }
+            Spacer(Modifier.height(28.dp))
+            Text(
+                alias,
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.W800,
+                letterSpacing = (-0.5).sp,
+                color = colors.onPrimaryContainer,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (serverState.running) {
+                    stringResource(R.string.status_ready)
+                } else {
+                    serverState.error ?: stringResource(R.string.status_offline)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onPrimaryContainer.copy(alpha = 0.72f),
+            )
             if (serverState.addresses.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(20.dp))
                 Text(
                     serverState.addresses.joinToString("  ·  ") { "$it:${serverState.port}" },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+                    color = colors.onPrimaryContainer.copy(alpha = 0.62f),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun WebShareBanner(webShare: WebShareState, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Rounded.Public,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.web_share_banner),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    pluralStringResource(R.plurals.web_share_file_count, webShare.fileCount, webShare.fileCount),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
+                )
+            }
+            Text(
+                stringResource(R.string.web_share_banner_desc),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.7f),
+            )
         }
     }
 }
@@ -451,11 +720,12 @@ private fun SectionHeader(title: String, count: Int, onRefresh: (() -> Unit)?) {
         )
         Spacer(Modifier.weight(1f))
         if (onRefresh != null && count == 0) {
-            TextButton(onClick = onRefresh) { Text("搜索") }
+            TextButton(onClick = onRefresh) { Text(stringResource(R.string.action_search)) }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun EmptyDevices() {
     Column(
@@ -464,17 +734,12 @@ private fun EmptyDevices() {
             .padding(vertical = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            Icons.Rounded.Devices,
-            contentDescription = null,
-            modifier = Modifier.size(56.dp),
-            tint = MaterialTheme.colorScheme.outline,
-        )
+        LoadingIndicator(modifier = Modifier.size(56.dp))
         Spacer(Modifier.height(12.dp))
-        Text("正在搜索附近设备", style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.empty_devices_title), style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(4.dp))
         Text(
-            "请确保双方连接同一 Wi-Fi，且对方已打开 LocalSend",
+            stringResource(R.string.empty_devices_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -500,7 +765,7 @@ private fun DeviceRow(peer: PeerDevice, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    "${peer.displayModel} · ${peer.host}",
+                    "${peer.deviceModel ?: stringResource(R.string.unknown_device)} · ${peer.host}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -509,7 +774,7 @@ private fun DeviceRow(peer: PeerDevice, onClick: () -> Unit) {
             }
             Icon(
                 Icons.Rounded.Send,
-                contentDescription = "发送",
+                contentDescription = stringResource(R.string.action_send),
                 tint = MaterialTheme.colorScheme.primary,
             )
         }
@@ -526,7 +791,7 @@ private fun DeviceAvatar(peer: PeerDevice) {
     }
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
-        shape = CircleShape,
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier.size(46.dp),
     ) {
         Icon(
@@ -538,12 +803,13 @@ private fun DeviceAvatar(peer: PeerDevice) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TransferRow(transfer: TransferSession, onClick: () -> Unit, onCancel: () -> Unit) {
     val total = transfer.files.sumOf { it.size }.coerceAtLeast(1)
     val done = transfer.files.sumOf { it.progress }.coerceAtMost(total)
     val active = transfer.status == TransferStatus.ACTIVE || transfer.status == TransferStatus.PREPARING ||
-        transfer.status == TransferStatus.WAITING
+        transfer.status == TransferStatus.WAITING || transfer.status == TransferStatus.WAITING_PIN
     val statusIcon = when (transfer.status) {
         TransferStatus.COMPLETED -> Icons.Rounded.CheckCircle
         TransferStatus.FAILED -> Icons.Rounded.ErrorOutline
@@ -567,7 +833,7 @@ private fun TransferRow(transfer: TransferSession, onClick: () -> Unit, onCancel
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        (if (transfer.direction == TransferDirection.SEND) "发送给 " else "来自 ") + transfer.peerName,
+                        transferTitle(transfer),
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -582,16 +848,23 @@ private fun TransferRow(transfer: TransferSession, onClick: () -> Unit, onCancel
                 }
                 if (active) {
                     IconButton(onClick = onCancel) {
-                        Icon(Icons.Rounded.Cancel, contentDescription = "取消")
+                        Icon(Icons.Rounded.Cancel, contentDescription = stringResource(R.string.action_cancel_transfer))
                     }
                 }
             }
             if (active || transfer.status == TransferStatus.FAILED) {
                 Spacer(Modifier.height(10.dp))
-                LinearProgressIndicator(
-                    progress = { done.toFloat() / total.toFloat() },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (active) {
+                    LinearWavyProgressIndicator(
+                        progress = { done.toFloat() / total.toFloat() },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        progress = { done.toFloat() / total.toFloat() },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }
@@ -604,11 +877,13 @@ private fun IncomingDialog(prompt: IncomingPrompt, onAccept: () -> Unit, onDecli
         onDismissRequest = onDecline,
         properties = DialogProperties(dismissOnClickOutside = false),
         icon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-        title = { Text("接收 ${files.size} 个文件") },
+        title = {
+            Text(pluralStringResource(R.plurals.incoming_title_files, files.size, files.size))
+        },
         text = {
             Column {
                 Text(
-                    "来自 ${prompt.request.sender.alias}",
+                    stringResource(R.string.incoming_from, prompt.request.sender.alias),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -650,18 +925,53 @@ private fun IncomingDialog(prompt: IncomingPrompt, onAccept: () -> Unit, onDecli
                 }
             }
         },
-        confirmButton = { Button(onClick = onAccept) { Text("接收") } },
-        dismissButton = { TextButton(onClick = onDecline) { Text("拒绝") } },
+        confirmButton = { Button(onClick = onAccept) { Text(stringResource(R.string.action_accept)) } },
+        dismissButton = { TextButton(onClick = onDecline) { Text(stringResource(R.string.action_decline)) } },
+    )
+}
+
+@Composable
+private fun PinDialog(prompt: PinPrompt, onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
+    var pin by rememberSaveable(prompt.transferId) { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.pin_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    stringResource(R.string.pin_message, prompt.peerName),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = pin,
+                    onValueChange = { pin = it.filter(Char::isDigit).take(6) },
+                    label = { Text(stringResource(R.string.pin_hint)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSubmit(pin) }, enabled = pin.isNotBlank()) {
+                Text(stringResource(R.string.pin_send))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
     )
 }
 
 @Composable
 private fun TransferDetailDialog(transfer: TransferSession, onDismiss: () -> Unit, onCancel: () -> Unit) {
+    val context = LocalContext.current
     val active = transfer.status == TransferStatus.ACTIVE || transfer.status == TransferStatus.WAITING ||
-        transfer.status == TransferStatus.PREPARING
+        transfer.status == TransferStatus.PREPARING || transfer.status == TransferStatus.WAITING_PIN
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text((if (transfer.direction == TransferDirection.SEND) "发送给 " else "来自 ") + transfer.peerName) },
+        title = { Text(transferTitle(transfer)) },
         text = {
             Column(
                 Modifier
@@ -671,23 +981,26 @@ private fun TransferDetailDialog(transfer: TransferSession, onDismiss: () -> Uni
                 Text(transferSummary(transfer), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(14.dp))
                 transfer.files.forEach { file ->
-                    TransferFileRow(file)
+                    TransferFileRow(
+                        file = file,
+                        onOpen = if (file.savedUri != null) {
+                            { openSavedFile(context, file) }
+                        } else null,
+                    )
                     Spacer(Modifier.height(12.dp))
-                }
-                if (transfer.error != null) {
-                    Text(transfer.error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) } },
         dismissButton = if (active) {
-            { TextButton(onClick = onCancel) { Text("取消传输") } }
+            { TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel_transfer)) } }
         } else null,
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun TransferFileRow(file: TransferFile) {
+private fun TransferFileRow(file: TransferFile, onOpen: (() -> Unit)?) {
     val fraction = if (file.size > 0) (file.progress.toFloat() / file.size).coerceIn(0f, 1f) else 0f
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -699,29 +1012,245 @@ private fun TransferFileRow(file: TransferFile) {
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
-            Text(
-                when (file.status) {
-                    TransferFileStatus.DONE -> "完成"
-                    TransferFileStatus.FAILED -> "失败"
-                    else -> "${(fraction * 100).toInt()}%"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (file.status == TransferFileStatus.FAILED) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (onOpen != null) {
+                IconButton(onClick = onOpen) {
+                    Icon(
+                        Icons.Rounded.OpenInNew,
+                        contentDescription = stringResource(R.string.action_open),
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            } else {
+                Text(
+                    when (file.status) {
+                        TransferFileStatus.DONE -> stringResource(R.string.transfer_file_done)
+                        TransferFileStatus.FAILED -> stringResource(R.string.transfer_file_failed)
+                        else -> stringResource(R.string.transfer_file_percent, (fraction * 100).toInt())
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (file.status == TransferFileStatus.FAILED) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Spacer(Modifier.height(4.dp))
-        LinearProgressIndicator(
-            progress = { fraction },
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (file.status == TransferFileStatus.ACTIVE) {
+            LinearWavyProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            LinearProgressIndicator(
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Spacer(Modifier.height(2.dp))
         Text(
-            "${formatBytes(file.progress)} / ${formatBytes(file.size)}",
+            stringResource(R.string.transfer_file_progress, formatBytes(file.progress), formatBytes(file.size)),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun PeerSheet(
+    peers: List<PeerDevice>,
+    hasFiles: Boolean,
+    onPeer: (PeerDevice) -> Unit,
+    onBrowserShare: () -> Unit,
+) {
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
+        Text(
+            stringResource(R.string.send_to_title),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(12.dp))
+        if (peers.isEmpty()) {
+            Text(
+                stringResource(R.string.empty_devices_title),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+        }
+        peers.forEach { peer ->
+            Surface(
+                onClick = { if (hasFiles) onPeer(peer) },
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DeviceAvatar(peer)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(peer.alias, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            peer.deviceModel ?: stringResource(R.string.unknown_device),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(Icons.Rounded.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        Surface(
+            onClick = onBrowserShare,
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.12f),
+                    shape = CircleShape,
+                    modifier = Modifier.size(46.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.Public,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        stringResource(R.string.web_share_entry),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        stringResource(R.string.web_share_entry_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WebShareContent(state: WebShareState, onCopy: (String) -> Unit, onStop: () -> Unit) {
+    val qr = remember(state.pairUrl) { generateQrCode(state.pairUrl) }
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Rounded.Public,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                stringResource(R.string.web_share_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            stringResource(R.string.web_share_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                color = androidx.compose.ui.graphics.Color.White,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.size(156.dp),
+            ) {
+                if (qr != null) {
+                    Image(
+                        bitmap = qr,
+                        contentDescription = stringResource(R.string.web_share_scan),
+                        modifier = Modifier.padding(10.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(18.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.web_share_host),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                SelectionContainer {
+                    Text(
+                        state.url,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    stringResource(R.string.web_share_code_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    state.code,
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.W800,
+                    letterSpacing = 6.sp,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                )
+            }
+        }
+        if (!state.reachableOverWifi) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                stringResource(R.string.web_share_no_wifi),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            pluralStringResource(R.plurals.web_share_file_count, state.fileCount, state.fileCount),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { onCopy(state.pairUrl) }, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.web_share_copy))
+            }
+            OutlinedButton(onClick = onStop, modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.web_share_stop))
+            }
+        }
+    }
+}
+
+private fun generateQrCode(text: String, size: Int = 512): androidx.compose.ui.graphics.ImageBitmap? {
+    return runCatching {
+        val hints = mapOf(
+            EncodeHintType.MARGIN to 1,
+            EncodeHintType.CHARACTER_SET to "UTF-8",
+        )
+        val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, hints)
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val black = android.graphics.Color.BLACK
+        val white = android.graphics.Color.WHITE
+        for (x in 0 until size) {
+            for (y in 0 until size) {
+                bitmap.setPixel(x, y, if (matrix.get(x, y)) black else white)
+            }
+        }
+        bitmap.asImageBitmap()
+    }.getOrNull()
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -745,10 +1274,10 @@ private fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("设置") },
+                title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.Rounded.ArrowBack, contentDescription = stringResource(R.string.settings_back))
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -765,25 +1294,34 @@ private fun SettingsScreen(
         ) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("设备信息", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(R.string.settings_device),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     OutlinedTextField(
                         value = aliasDraft,
                         onValueChange = { aliasDraft = it },
-                        label = { Text("设备名称") },
+                        label = { Text(stringResource(R.string.settings_device_name)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onAliasChange(aliasDraft) }) { Text("保存名称") }
+                        OutlinedButton(onClick = { onAliasChange(aliasDraft) }) {
+                            Text(stringResource(R.string.action_save_name))
+                        }
                         Text(
-                            "${context.packageName} · v0.1.0",
+                            stringResource(R.string.settings_version, context.packageName, BuildConfig.VERSION_NAME),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.align(Alignment.CenterVertically),
                         )
                     }
                     HorizontalDivider()
-                    Text("证书指纹", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        stringResource(R.string.settings_fingerprint),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                     Text(
                         fingerprint.chunked(8).joinToString(" ").take(140),
                         style = MaterialTheme.typography.bodySmall,
@@ -792,7 +1330,7 @@ private fun SettingsScreen(
                     TextButton(onClick = { clipboard.setText(AnnotatedString(fingerprint)) }) {
                         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("复制指纹")
+                        Text(stringResource(R.string.action_copy_fingerprint))
                     }
                 }
             }
@@ -802,32 +1340,43 @@ private fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("接收 PIN", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            stringResource(R.string.settings_pin_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
                     Text(
-                        "设置后，发送方需要输入 PIN 才能向你发送文件。留空表示不启用。",
+                        stringResource(R.string.settings_pin_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     OutlinedTextField(
                         value = pinDraft,
                         onValueChange = { pinDraft = it.filter(Char::isDigit).take(6) },
-                        label = { Text("6 位数字 PIN") },
+                        label = { Text(stringResource(R.string.settings_pin_hint)) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    OutlinedButton(onClick = { onPinChange(pinDraft) }) { Text("保存 PIN") }
+                    OutlinedButton(onClick = { onPinChange(pinDraft) }) {
+                        Text(stringResource(R.string.action_save_pin))
+                    }
                 }
             }
 
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("接收", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(R.string.settings_receive),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("自动保存", style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.settings_auto_save), style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "文件保存到 下载/UltraSend",
+                                stringResource(R.string.settings_auto_save_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -835,7 +1384,7 @@ private fun SettingsScreen(
                         Switch(checked = quickSave, onCheckedChange = onQuickSaveChange)
                     }
                     Text(
-                        "端口 $port · 协议 2.2 · 双向 TLS",
+                        stringResource(R.string.settings_protocol, port),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -845,17 +1394,62 @@ private fun SettingsScreen(
     }
 }
 
+@Composable
+private fun transferTitle(transfer: TransferSession): String {
+    return if (transfer.direction == TransferDirection.SEND) {
+        stringResource(R.string.transfer_to, transfer.peerName)
+    } else {
+        stringResource(R.string.transfer_from, transfer.peerName)
+    }
+}
+
+@Composable
 private fun transferSummary(transfer: TransferSession): String {
     val total = transfer.files.sumOf { it.size }
     val done = transfer.files.sumOf { it.progress }
     return when (transfer.status) {
-        TransferStatus.PREPARING -> "正在建立连接…"
-        TransferStatus.WAITING -> "等待确认…"
-        TransferStatus.ACTIVE -> "传输中 · ${formatBytes(done)} / ${formatBytes(total)}"
-        TransferStatus.COMPLETED -> "已完成 · ${formatBytes(total)}"
-        TransferStatus.DECLINED -> transfer.error ?: "对方已拒绝"
-        TransferStatus.CANCELLED -> "已取消"
-        TransferStatus.FAILED -> transfer.error ?: "传输失败"
+        TransferStatus.PREPARING -> stringResource(R.string.transfer_preparing)
+        TransferStatus.WAITING -> stringResource(R.string.transfer_waiting)
+        TransferStatus.WAITING_PIN -> stringResource(R.string.transfer_waiting_pin)
+        TransferStatus.ACTIVE -> stringResource(
+            R.string.transfer_active,
+            formatBytes(done),
+            formatBytes(total),
+        )
+        TransferStatus.COMPLETED -> stringResource(R.string.transfer_completed, formatBytes(total))
+        TransferStatus.DECLINED -> transfer.error?.let { errorText(it) } ?: stringResource(R.string.transfer_declined)
+        TransferStatus.CANCELLED -> transfer.error?.let { errorText(it) } ?: stringResource(R.string.transfer_cancelled)
+        TransferStatus.FAILED -> transfer.error?.let { errorText(it) } ?: stringResource(R.string.transfer_failed)
+    }
+}
+
+@Composable
+private fun errorText(error: TransferError): String = stringResource(
+    when (error) {
+        TransferError.DECLINED -> R.string.error_declined
+        TransferError.BUSY -> R.string.error_busy
+        TransferError.PIN_REQUIRED -> R.string.error_pin
+        TransferError.NO_RESPONSE -> R.string.error_no_response
+        TransferError.NO_FILES -> R.string.error_no_files
+        TransferError.CONNECTION -> R.string.error_connection
+        TransferError.TRANSFER_FAILED -> R.string.error_transfer_failed
+        TransferError.CANCELLED_BY_PEER -> R.string.error_cancelled_by_peer
+        TransferError.INTEGRITY -> R.string.error_integrity
+        TransferError.UNKNOWN -> R.string.error_unknown
+    }
+)
+
+private fun openSavedFile(context: Context, file: TransferFile) {
+    val uri = file.savedUri ?: return
+    val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(Uri.parse(uri), file.mime)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching {
+        context.startActivity(
+            Intent.createChooser(intent, context.getString(R.string.file_chooser_title))
+        )
+    }.onFailure {
+        Toast.makeText(context, R.string.no_app_for_file, Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -870,3 +1464,6 @@ internal fun formatBytes(bytes: Long): String {
     }
     return String.format(Locale.US, if (value >= 100 || index == 0) "%.0f %s" else "%.1f %s", value, units[index])
 }
+
+
+private enum class PickMode { PEER, WEB }

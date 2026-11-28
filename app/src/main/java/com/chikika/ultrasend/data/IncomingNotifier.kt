@@ -1,0 +1,100 @@
+package com.chikika.ultrasend.data
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.chikika.ultrasend.MainActivity
+import com.chikika.ultrasend.R
+import com.chikika.ultrasend.core.IncomingFileRequest
+
+/** Shows incoming transfer requests when the UI is not in front of the user. */
+class IncomingNotifier(private val context: Context) {
+
+    init {
+        createChannel()
+    }
+
+    fun showIncoming(request: IncomingFileRequest) {
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return
+
+        val declineIntent = actionIntent(request.sessionId, ACTION_DECLINE)
+        val acceptIntent = actionIntent(request.sessionId, ACTION_ACCEPT)
+        val names = request.files.values
+            .sortedBy { it.fileName.lowercase() }
+            .take(5)
+            .joinToString(", ") { it.fileName }
+        val count = context.resources.getQuantityString(
+            R.plurals.file_count,
+            request.files.size,
+            request.files.size,
+        )
+        val openApp = PendingIntent.getActivity(
+            context,
+            request.sessionId.hashCode(),
+            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_INCOMING)
+            .setSmallIcon(R.drawable.ic_stat_ultrasend)
+            .setContentTitle(context.getString(R.string.notif_incoming_title))
+            .setContentText(context.getString(R.string.notif_incoming_text, request.sender.alias))
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    context.getString(R.string.notif_incoming_big, count, names)
+                )
+            )
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .setAutoCancel(true)
+            .setContentIntent(openApp)
+            .addAction(0, context.getString(R.string.notif_action_decline), declineIntent)
+            .addAction(0, context.getString(R.string.notif_action_accept), acceptIntent)
+            .build()
+
+        runCatching { manager.notify(idFor(request.sessionId), notification) }
+    }
+
+    fun cancelIncoming(sessionId: String) {
+        runCatching { NotificationManagerCompat.from(context).cancel(idFor(sessionId)) }
+    }
+
+    private fun actionIntent(sessionId: String, action: String): PendingIntent {
+        val intent = Intent(context, TransferActionReceiver::class.java)
+            .setAction(action)
+            .putExtra(EXTRA_SESSION_ID, sessionId)
+        return PendingIntent.getBroadcast(
+            context,
+            (sessionId + action).hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun createChannel() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val channel = NotificationChannel(
+            CHANNEL_INCOMING,
+            context.getString(R.string.notif_channel_incoming),
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = context.getString(R.string.notif_incoming_title)
+            setShowBadge(true)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    companion object {
+        const val ACTION_ACCEPT = "com.chikika.ultrasend.action.ACCEPT"
+        const val ACTION_DECLINE = "com.chikika.ultrasend.action.DECLINE"
+        const val EXTRA_SESSION_ID = "session_id"
+        private const val CHANNEL_INCOMING = "ultrasend_incoming"
+
+        fun idFor(sessionId: String): Int = 1000 + (sessionId.hashCode() and 0x7FFFFFF)
+    }
+}

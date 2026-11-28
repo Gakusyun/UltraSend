@@ -28,13 +28,14 @@ class UltraSendService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val state = UltraSendApp.container(this).serverState.value
         val detail = if (state.running) {
-            "端口 ${state.port} · 正在接收文件"
+            getString(R.string.service_notification_running, state.port)
         } else {
-            state.error ?: "正在启动"
+            state.error?.let { getString(R.string.service_notification_error, it) }
+                ?: getString(R.string.service_notification_starting)
         }
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_ultrasend)
-            .setContentTitle("UltraSend")
+            .setContentTitle(getString(R.string.app_name))
             .setContentText(detail)
             .setOngoing(true)
             .setSilent(true)
@@ -63,10 +64,10 @@ class UltraSendService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "文件接收服务",
+            getString(R.string.service_channel_name),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "保持 UltraSend 在后台可被发现和接收文件"
+            description = getString(R.string.service_channel_desc)
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)

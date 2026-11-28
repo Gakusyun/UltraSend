@@ -1,3 +1,159 @@
 <resources>
     <string name="app_name">UltraSend</string>
+
+    <string name="status_online">Online · port %1$d</string>
+    <string name="status_offline">Service not running</string>
+    <string name="status_ready">Ready and discoverable</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_add_device">Add by IP</string>
+    <string name="action_send_files">Send files</string>
+    <string name="action_send">Send</string>
+    <string name="action_search">Search</string>
+    <string name="action_add">Add</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_close">Close</string>
+    <string name="action_accept">Accept</string>
+    <string name="action_decline">Decline</string>
+    <string name="action_open">Open</string>
+    <string name="action_cancel_transfer">Cancel transfer</string>
+    <string name="action_copy_link">Copy link</string>
+    <string name="action_stop_share">Stop sharing</string>
+    <string name="action_save_name">Save name</string>
+    <string name="action_save_pin">Save PIN</string>
+    <string name="action_copy_fingerprint">Copy fingerprint</string>
+
+    <string name="snack_sending_to">Sending to %1$s</string>
+    <string name="snack_searching">Searching for nearby devices…</string>
+    <string name="snack_device_added">Device added</string>
+    <string name="snack_connect_failed">Could not connect to that device</string>
+    <string name="snack_link_copied">Link copied</string>
+    <string name="snack_web_share_failed">Could not start browser sharing</string>
+    <string name="snack_nothing_to_send">No files to send</string>
+
+    <string name="send_to_title">Send to</string>
+    <string name="add_device_title">Add device by IP</string>
+    <string name="add_device_hint">IP address and port (default 53317)</string>
+    <string name="field_ip">IP address</string>
+    <string name="field_port">Port</string>
+
+    <string name="stat_devices">Devices</string>
+    <string name="stat_transfers">Transfers</string>
+    <string name="stat_lan">LAN</string>
+    <string name="section_devices">Nearby devices</string>
+    <string name="section_transfers">Transfers</string>
+    <string name="empty_devices_title">Searching for nearby devices</string>
+    <string name="empty_devices_hint">Make sure both devices are on the same Wi-Fi and LocalSend is open</string>
+    <string name="unknown_device">Unknown device</string>
+
+    <string name="transfer_to">To %1$s</string>
+    <string name="transfer_from">From %1$s</string>
+    <string name="transfer_preparing">Connecting…</string>
+    <string name="transfer_waiting">Waiting for confirmation…</string>
+    <string name="transfer_waiting_pin">Waiting for PIN…</string>
+    <string name="transfer_active">Transferring · %1$s / %2$s</string>
+    <string name="transfer_completed">Completed · %1$s</string>
+    <string name="transfer_declined">Declined</string>
+    <string name="transfer_cancelled">Cancelled</string>
+    <string name="transfer_failed">Transfer failed</string>
+    <string name="transfer_file_done">Done</string>
+    <string name="transfer_file_failed">Failed</string>
+    <string name="transfer_file_percent">%1$d%%</string>
+    <string name="transfer_file_progress">%1$s / %2$s</string>
+
+    <string name="error_declined">The other device declined</string>
+    <string name="error_busy">The other device is busy</string>
+    <string name="error_pin">PIN required</string>
+    <string name="error_no_response">No response</string>
+    <string name="error_no_files">No files selected</string>
+    <string name="error_connection">Could not connect</string>
+    <string name="error_transfer_failed">Transfer failed</string>
+    <string name="error_cancelled_by_peer">Cancelled by the other device</string>
+    <string name="error_integrity">File verification failed</string>
+    <string name="error_unknown">Something went wrong</string>
+
+    <string name="incoming_title">Receive files</string>
+    <string name="incoming_from">From %1$s</string>
+
+    <string name="pin_title">Enter PIN</string>
+    <string name="pin_message">%1$s requires a PIN to receive files.</string>
+    <string name="pin_hint">6-digit PIN</string>
+    <string name="pin_send">Send</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_device">Device info</string>
+    <string name="settings_device_name">Device name</string>
+    <string name="settings_version">%1$s · v%2$s</string>
+    <string name="settings_fingerprint">Certificate fingerprint</string>
+    <string name="settings_pin_title">Receive PIN</string>
+    <string name="settings_pin_desc">When set, senders must enter this PIN before sending files. Leave empty to disable.</string>
+    <string name="settings_pin_hint">6-digit PIN</string>
+    <string name="settings_receive">Receiving</string>
+    <string name="settings_auto_save">Auto-save</string>
+    <string name="settings_auto_save_desc">Save files to Downloads/UltraSend</string>
+    <string name="settings_protocol">Port %1$d · Protocol 2.2 · Mutual TLS</string>
+    <string name="settings_back">Back</string>
+
+    <string name="file_chooser_title">Open with</string>
+    <string name="no_app_for_file">No app can open this file</string>
+
+    <string name="web_share_title">Receive in browser</string>
+    <string name="web_share_desc">No app needed. Open this address in a browser on the same Wi-Fi.</string>
+    <string name="web_share_copy">Copy link</string>
+    <string name="web_share_stop">Stop sharing</string>
+    <string name="web_share_banner">Browser sharing active</string>
+    <string name="web_share_banner_desc">Tap to show the link</string>
+    <string name="web_share_entry">Browser receive</string>
+    <string name="web_share_entry_desc">Others can download with a browser, no app needed</string>
+    <string name="web_share_ready">Browser sharing ready</string>
+    <string name="web_share_no_wifi">Not connected to Wi-Fi; the link may be unreachable.</string>
+    <string name="web_share_page_title">UltraSend · Receive files</string>
+    <string name="web_share_page_heading">Files shared from %1$s</string>
+    <string name="web_share_page_hint">Tap a file to download it. Keep UltraSend open on the sending device.</string>
+    <string name="web_share_page_footer">Sent with UltraSend</string>
+
+    <string name="notif_channel_incoming">Incoming files</string>
+    <string name="notif_incoming_title">Incoming files</string>
+    <string name="notif_incoming_text">From %1$s</string>
+    <string name="notif_incoming_big">%1$s: %2$s</string>
+    <string name="notif_action_accept">Accept</string>
+    <string name="notif_action_decline">Decline</string>
+
+    <string name="service_channel_name">File receiving service</string>
+    <string name="service_channel_desc">Keeps UltraSend discoverable and able to receive files</string>
+    <string name="service_notification_running">Port %1$d · Ready to receive</string>
+    <string name="service_notification_starting">Starting…</string>
+    <string name="service_notification_error">Service error: %1$s</string>
+
+    <string name="web_share_host">Open this address in a browser</string>
+    <string name="web_share_code_label">Pairing code</string>
+    <string name="web_share_scan">Scan to open</string>
+    <string name="web_pair_title">Access files</string>
+    <string name="web_pair_hint">Enter the 6-digit code shown on the sending device.</string>
+    <string name="web_pair_code">Pairing code</string>
+    <string name="web_pair_connect">Open files</string>
+    <string name="web_pair_or">or</string>
+    <string name="web_pair_request">Ask the sender to approve</string>
+    <string name="web_pair_waiting">Waiting for the sender to approve…</string>
+    <string name="web_pair_refresh">This page refreshes automatically.</string>
+    <string name="web_pair_invalid">Wrong code. Try again.</string>
+    <string name="web_pair_too_many">Too many attempts. Restart sharing on the sender.</string>
+    <string name="web_pair_denied_hint">The sender denied this browser. Enter the code to continue.</string>
+    <string name="web_access_title">Browser access request</string>
+    <string name="web_access_text">A browser wants to view the shared files.</string>
+    <string name="web_access_allow">Allow</string>
+    <string name="web_access_deny">Deny</string>
+
+    <plurals name="file_count">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <plurals name="incoming_title_files">
+        <item quantity="one">Receive %1$d file</item>
+        <item quantity="other">Receive %1$d files</item>
+    </plurals>
+    <plurals name="web_share_file_count">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
 </resources>
