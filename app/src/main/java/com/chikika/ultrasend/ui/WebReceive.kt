@@ -213,6 +213,14 @@ internal fun WebReceiveContent(
                         Switch(checked = autoAccept, onCheckedChange = onAutoAcceptChange)
                     }
                 }
+                if (active != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        stringResource(R.string.link_expiry_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Spacer(Modifier.height(18.dp))
                 if (active == null) {
                     Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) {

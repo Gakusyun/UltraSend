@@ -33,6 +33,17 @@ class SettingsRepository(context: Context) {
     private val _oled = MutableStateFlow(prefs.getBoolean(KEY_OLED, false))
     val oled: StateFlow<Boolean> = _oled.asStateFlow()
 
+    private val _autoAcceptFavorites = MutableStateFlow(prefs.getBoolean(KEY_AUTO_ACCEPT_FAVORITES, true))
+    val autoAcceptFavorites: StateFlow<Boolean> = _autoAcceptFavorites.asStateFlow()
+
+    private val _deviceType = MutableStateFlow(prefs.getString(KEY_DEVICE_TYPE, "mobile") ?: "mobile")
+    val deviceType: StateFlow<String> = _deviceType.asStateFlow()
+
+    private val _deviceModel = MutableStateFlow(
+        prefs.getString(KEY_DEVICE_MODEL, null)?.takeIf { it.isNotBlank() } ?: (Build.MODEL ?: "Android")
+    )
+    val deviceModel: StateFlow<String> = _deviceModel.asStateFlow()
+
     init {
         // Drop any PIN persisted by older builds.
         if (prefs.contains(KEY_PIN)) prefs.edit().remove(KEY_PIN).apply()
@@ -52,6 +63,22 @@ class SettingsRepository(context: Context) {
     fun setAutoAcceptBrowser(value: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_ACCEPT_BROWSER, value).apply()
         _autoAcceptBrowser.value = value
+    }
+
+    fun setDeviceType(value: String) {
+        prefs.edit().putString(KEY_DEVICE_TYPE, value).apply()
+        _deviceType.value = value
+    }
+
+    fun setDeviceModel(value: String) {
+        val clean = value.trim().ifBlank { Build.MODEL ?: "Android" }
+        prefs.edit().putString(KEY_DEVICE_MODEL, clean).apply()
+        _deviceModel.value = clean
+    }
+
+    fun setAutoAcceptFavorites(value: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_ACCEPT_FAVORITES, value).apply()
+        _autoAcceptFavorites.value = value
     }
 
     fun setOled(value: Boolean) {
@@ -79,9 +106,6 @@ class SettingsRepository(context: Context) {
 
     private fun newPin(): String = (100_000 + Random.nextInt(900_000)).toString()
 
-    val deviceModel: String
-        get() = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
-
     private fun defaultAlias(): String = Build.MODEL?.takeIf { it.isNotBlank() } ?: "UltraSend"
 
     companion object {
@@ -91,5 +115,8 @@ class SettingsRepository(context: Context) {
         private const val KEY_AUTO_ACCEPT_BROWSER = "auto_accept_browser"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_OLED = "oled"
+        private const val KEY_AUTO_ACCEPT_FAVORITES = "auto_accept_favorites"
+        private const val KEY_DEVICE_TYPE = "device_type"
+        private const val KEY_DEVICE_MODEL = "device_model"
     }
 }

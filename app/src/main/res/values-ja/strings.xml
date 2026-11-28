@@ -152,4 +152,16 @@
     <string name="settings_appearance">外観</string>
     <string name="settings_oled">OLED ブラック</string>
     <string name="settings_oled_desc">ダークモードで背景を純黒 #000000 にします</string>
+
+    <string name="link_expiry_hint">10 分後に自動で停止します。</string>
+
+    <string name="settings_auto_accept_favorites">お気に入りから自動受信</string>
+    <string name="settings_auto_accept_favorites_desc">お気に入りの端末からは確認なしで受信します</string>
+
+    <string name="settings_device_model">端末モデル</string>
+    <string name="settings_device_type">端末の種類</string>
+    <string name="device_type_mobile">スマートフォン</string>
+    <string name="device_type_desktop">パソコン</string>
+    <string name="device_type_web">ブラウザー</string>
+    <string name="device_type_server">サーバー</string>
 </resources>

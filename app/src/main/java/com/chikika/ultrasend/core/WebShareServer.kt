@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -38,6 +39,7 @@ class WebShareServer(
     private val senderAlias: String,
     val files: List<ShareFile>,
     private val onPendingChanged: (List<BrowserAccessRequest>) -> Unit = {},
+    private val onExpired: () -> Unit = {},
 ) : Closeable {
 
     data class ShareFile(
@@ -62,6 +64,12 @@ class WebShareServer(
     private val denied = ConcurrentHashMap.newKeySet<String>()
     private val pending = ConcurrentHashMap<String, BrowserAccessRequest>()
     private val attempts = ConcurrentHashMap<String, Int>()
+    private val requestWindows = ConcurrentHashMap<String, LongArray>()
+
+    @Volatile
+    private var expiresAt: Long = 0
+
+    fun remainingMillis(): Long = (expiresAt - System.currentTimeMillis()).coerceAtLeast(0)
 
     @Volatile
     private var socket: ServerSocket? = null
@@ -79,7 +87,13 @@ class WebShareServer(
                 server.bind(InetSocketAddress(candidate), 20)
                 socket = server
                 port = candidate
+                expiresAt = System.currentTimeMillis() + TTL_MS
                 scope.launch { acceptLoop(server) }
+                scope.launch {
+                    delay(TTL_MS)
+                    stop()
+                    onExpired()
+                }
                 Log.i(TAG, "Web share on http://0.0.0.0:$port/ code=$code")
                 return candidate
             } catch (e: Exception) {
@@ -132,6 +146,10 @@ class WebShareServer(
 
     private fun handle(client: Socket) {
         client.use { socket ->
+            if (!allow(socket.inetAddress.hostAddress.orEmpty())) {
+                runCatching { respondEmpty(socket.getOutputStream(), 429) }
+                return
+            }
             try {
                 socket.soTimeout = 30_000
                 val input = BufferedInputStream(socket.getInputStream())
@@ -226,6 +244,22 @@ class WebShareServer(
             } catch (e: Exception) {
                 Log.d(TAG, "web share connection closed: ${e.message}")
             }
+        }
+    }
+
+    /** Sliding one-minute window per address. */
+    private fun allow(address: String): Boolean {
+        val now = System.currentTimeMillis()
+        val window = requestWindows.computeIfAbsent(address) { LongArray(2) }
+        synchronized(window) {
+            if (now - window[0] > 60_000) {
+                window[0] = now
+                window[1] = 1
+                return true
+            }
+            if (window[1] >= MAX_REQUESTS_PER_MINUTE) return false
+            window[1]++
+            return true
         }
     }
 
@@ -488,5 +522,7 @@ class WebShareServer(
         private const val TAG = "WebShareServer"
         private const val FIRST_PORT = 53318
         private const val MAX_ATTEMPTS = 20
+        private const val MAX_REQUESTS_PER_MINUTE = 60
+        private const val TTL_MS = 10 * 60_000L
     }
 }

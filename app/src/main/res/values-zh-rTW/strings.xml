@@ -152,4 +152,16 @@
     <string name="settings_appearance">外觀</string>
     <string name="settings_oled">OLED 純黑</string>
     <string name="settings_oled_desc">深色模式下把背景換成純黑 #000000</string>
+
+    <string name="link_expiry_hint">10 分鐘後自動停止。</string>
+
+    <string name="settings_auto_accept_favorites">收藏裝置自動接受</string>
+    <string name="settings_auto_accept_favorites_desc">收藏的裝置傳來檔案時不再詢問</string>
+
+    <string name="settings_device_model">裝置型號</string>
+    <string name="settings_device_type">裝置類型</string>
+    <string name="device_type_mobile">手機</string>
+    <string name="device_type_desktop">電腦</string>
+    <string name="device_type_web">瀏覽器</string>
+    <string name="device_type_server">伺服器</string>
 </resources>

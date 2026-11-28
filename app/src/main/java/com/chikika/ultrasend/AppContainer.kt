@@ -104,6 +104,7 @@ class AppContainer(context: Context) {
         context = context,
         settings = settings,
         history = history,
+        favorites = favorites,
         client = client,
         localInfo = ::localInfo,
         onPeer = ::onPeer,
@@ -123,8 +124,8 @@ class AppContainer(context: Context) {
     fun localInfo(): RegisterDto = RegisterDto(
         alias = settings.alias.value,
         version = PROTOCOL_VERSION,
-        deviceModel = settings.deviceModel,
-        deviceType = "mobile",
+        deviceModel = settings.deviceModel.value,
+        deviceType = settings.deviceType.value,
         fingerprint = identity.fingerprint,
         port = port,
         protocol = "https",
@@ -271,6 +272,10 @@ class AppContainer(context: Context) {
                 senderAlias = settings.alias.value,
                 files = files,
                 onPendingChanged = { _webSharePending.value = it },
+                onExpired = {
+                    _webShare.value = null
+                    _webSharePending.value = emptyList()
+                },
             )
             try {
                 val webPort = server.start()
@@ -354,6 +359,10 @@ class AppContainer(context: Context) {
                 pinProvider = { settings.pin.value.takeIf { it.isNotBlank() } },
                 autoAccept = { settings.autoAcceptBrowser.value },
                 sink = browserSink,
+                onExpired = {
+                    _webReceive.value = null
+                    _browserUploadPending.value = emptyList()
+                },
             )
             try {
                 val webPort = server.start()

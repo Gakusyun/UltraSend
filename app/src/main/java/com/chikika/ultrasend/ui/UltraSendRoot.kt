@@ -73,6 +73,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -159,6 +160,9 @@ fun UltraSendRoot() {
     val alias by container.settings.alias.collectAsStateWithLifecycle()
     val language by container.settings.language.collectAsStateWithLifecycle()
     val oled by container.settings.oled.collectAsStateWithLifecycle()
+    val autoAcceptFavorites by container.settings.autoAcceptFavorites.collectAsStateWithLifecycle()
+    val deviceModel by container.settings.deviceModel.collectAsStateWithLifecycle()
+    val deviceType by container.settings.deviceType.collectAsStateWithLifecycle()
     val pin by container.settings.pin.collectAsStateWithLifecycle()
     val quickSave by container.settings.quickSave.collectAsStateWithLifecycle()
     val webShare by container.webShare.collectAsStateWithLifecycle()
@@ -261,13 +265,21 @@ fun UltraSendRoot() {
                     serverRunning = serverState.running,
                     language = language,
                     oled = oled,
+                    autoAcceptFavorites = autoAcceptFavorites,
+                    deviceModel = deviceModel,
+                    deviceType = deviceType,
                     onBack = { showSettings = false },
-                    onAliasChange = container.settings::setAlias,
+                    onSaveDevice = { name, model ->
+                        container.settings.setAlias(name)
+                        container.settings.setDeviceModel(model)
+                    },
+                    onDeviceTypeChange = container.settings::setDeviceType,
                     onLanguageChange = { tag ->
                         container.settings.setLanguage(tag)
                         (context as? android.app.Activity)?.recreate()
                     },
                     onOledChange = container.settings::setOled,
+                    onAutoAcceptFavoritesChange = container.settings::setAutoAcceptFavorites,
                     onTogglePin = { enabled ->
                         if (enabled) container.settings.enablePin() else container.settings.disablePin()
                     },
@@ -1379,6 +1391,12 @@ private fun WebShareContent(state: WebShareState, onCopy: (String) -> Unit, onSt
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            stringResource(R.string.link_expiry_hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Spacer(Modifier.height(18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = { onCopy(state.pairUrl) }, modifier = Modifier.weight(1f)) {
@@ -1423,15 +1441,21 @@ private fun SettingsScreen(
     serverRunning: Boolean,
     language: String,
     oled: Boolean,
+    autoAcceptFavorites: Boolean,
+    deviceModel: String,
+    deviceType: String,
     onBack: () -> Unit,
-    onAliasChange: (String) -> Unit,
+    onSaveDevice: (alias: String, model: String) -> Unit,
+    onDeviceTypeChange: (String) -> Unit,
     onLanguageChange: (String) -> Unit,
     onOledChange: (Boolean) -> Unit,
     onTogglePin: (Boolean) -> Unit,
     onQuickSaveChange: (Boolean) -> Unit,
+    onAutoAcceptFavoritesChange: (Boolean) -> Unit,
     onToggleService: (Boolean) -> Unit,
 ) {
     var aliasDraft by rememberSaveable(alias) { mutableStateOf(alias) }
+    var modelDraft by rememberSaveable(deviceModel) { mutableStateOf(deviceModel) }
     var showLanguages by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -1521,16 +1545,40 @@ private fun SettingsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onAliasChange(aliasDraft) }) {
+                    OutlinedTextField(
+                        value = modelDraft,
+                        onValueChange = { modelDraft = it },
+                        label = { Text(stringResource(R.string.settings_device_model)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(onClick = { onSaveDevice(aliasDraft, modelDraft) }) {
                             Text(stringResource(R.string.action_save_name))
                         }
                         Text(
                             stringResource(R.string.settings_version, context.packageName, BuildConfig.VERSION_NAME),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.CenterVertically),
                         )
+                    }
+                    Text(
+                        stringResource(R.string.settings_device_type),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            "mobile" to R.string.device_type_mobile,
+                            "desktop" to R.string.device_type_desktop,
+                            "web" to R.string.device_type_web,
+                            "server" to R.string.device_type_server,
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = deviceType == key,
+                                onClick = { onDeviceTypeChange(key) },
+                                label = { Text(stringResource(label)) },
+                            )
+                        }
                     }
                     HorizontalDivider()
                     Text(
@@ -1620,6 +1668,21 @@ private fun SettingsScreen(
                             )
                         }
                         Switch(checked = quickSave, onCheckedChange = onQuickSaveChange)
+                    }
+                    HorizontalDivider()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                stringResource(R.string.settings_auto_accept_favorites),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            Text(
+                                stringResource(R.string.settings_auto_accept_favorites_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = autoAcceptFavorites, onCheckedChange = onAutoAcceptFavoritesChange)
                     }
                     Text(
                         stringResource(R.string.settings_protocol, port),

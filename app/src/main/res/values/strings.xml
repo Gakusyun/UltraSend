@@ -222,4 +222,16 @@
     <string name="settings_appearance">Appearance</string>
     <string name="settings_oled">OLED black</string>
     <string name="settings_oled_desc">Use pure #000000 surfaces in dark mode</string>
+
+    <string name="link_expiry_hint">Stops automatically after 10 minutes.</string>
+
+    <string name="settings_auto_accept_favorites">Auto-accept favorites</string>
+    <string name="settings_auto_accept_favorites_desc">Skip the prompt for devices you starred</string>
+
+    <string name="settings_device_model">Device model</string>
+    <string name="settings_device_type">Device type</string>
+    <string name="device_type_mobile">Phone</string>
+    <string name="device_type_desktop">Computer</string>
+    <string name="device_type_web">Browser</string>
+    <string name="device_type_server">Server</string>
 </resources>

@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -36,6 +37,7 @@ class WebReceiveServer(
     private val pinProvider: () -> String?,
     private val autoAccept: () -> Boolean,
     private val sink: UploadSink,
+    private val onExpired: () -> Unit = {},
 ) : Closeable {
 
     /** A file the browser is uploading or has uploaded. */
@@ -76,6 +78,13 @@ class WebReceiveServer(
     private val authorized = ConcurrentHashMap.newKeySet<String>()
     private val attempts = ConcurrentHashMap<String, Int>()
     private val received = ConcurrentHashMap<String, ReceivedFile>()
+    private val requestWindows = ConcurrentHashMap<String, LongArray>()
+    private val activeUploads = java.util.concurrent.atomic.AtomicInteger(0)
+
+    @Volatile
+    private var expiresAt: Long = 0
+
+    fun remainingMillis(): Long = (expiresAt - System.currentTimeMillis()).coerceAtLeast(0)
 
     @Volatile
     private var socket: ServerSocket? = null
@@ -93,7 +102,9 @@ class WebReceiveServer(
                 server.bind(InetSocketAddress(candidate), 20)
                 socket = server
                 port = candidate
+                expiresAt = System.currentTimeMillis() + TTL_MS
                 scope.launch { acceptLoop(server) }
+                scope.launch { expiryLoop() }
                 Log.i(TAG, "Web receive on http://0.0.0.0:$port")
                 return candidate
             } catch (e: Exception) {
@@ -124,8 +135,38 @@ class WebReceiveServer(
         }
     }
 
+    private suspend fun expiryLoop() {
+        while (socket != null) {
+            delay(5_000)
+            if (remainingMillis() <= 0 && activeUploads.get() == 0) {
+                stop()
+                onExpired()
+                return
+            }
+        }
+    }
+
+    private fun allow(address: String): Boolean {
+        val now = System.currentTimeMillis()
+        val window = requestWindows.computeIfAbsent(address) { LongArray(2) }
+        synchronized(window) {
+            if (now - window[0] > 60_000) {
+                window[0] = now
+                window[1] = 1
+                return true
+            }
+            if (window[1] >= MAX_REQUESTS_PER_MINUTE) return false
+            window[1]++
+            return true
+        }
+    }
+
     private fun handle(client: Socket) {
         client.use { socket ->
+            if (!allow(socket.inetAddress.hostAddress.orEmpty())) {
+                runCatching { respondEmpty(socket.getOutputStream(), 429) }
+                return
+            }
             try {
                 socket.soTimeout = 60_000
                 val input = BufferedInputStream(socket.getInputStream())
@@ -209,6 +250,24 @@ class WebReceiveServer(
             return
         }
         val id = UUID.randomUUID().toString()
+        activeUploads.incrementAndGet()
+        try {
+            handleUploadBody(output, input, name, mime, length, id, clientId, headers)
+        } finally {
+            activeUploads.decrementAndGet()
+        }
+    }
+
+    private fun handleUploadBody(
+        output: OutputStream,
+        input: InputStream,
+        name: String,
+        mime: String,
+        length: Long,
+        id: String,
+        clientId: String,
+        headers: Map<String, String>,
+    ) {
         val request = UploadRequest(id, name, length, headers["user-agent"].orEmpty())
         received[id] = ReceivedFile(id, name, length, 0, ReceivedFile.State.UPLOADING, clientId)
         val handle = sink.requestUploadSync(request)
@@ -586,6 +645,8 @@ class WebReceiveServer(
         private const val TAG = "WebReceiveServer"
         private const val FIRST_PORT = 53360
         private const val MAX_ATTEMPTS = 20
+        private const val MAX_REQUESTS_PER_MINUTE = 60
+        private const val TTL_MS = 10 * 60_000L
         private const val PROGRESS_STEP = 256L * 1024
     }
 }

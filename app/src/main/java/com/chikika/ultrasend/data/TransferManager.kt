@@ -94,6 +94,7 @@ class TransferManager(
     context: Context,
     private val settings: SettingsRepository,
     private val history: HistoryRepository,
+    private val favorites: FavoritesRepository,
     private val client: PeerClient,
     private val localInfo: () -> RegisterDto,
     private val onPeer: (PeerDevice) -> Unit,
@@ -147,7 +148,10 @@ class TransferManager(
                 sessionId = request.sessionId,
             )
         )
-        if (settings.quickSave.value && pin.isNullOrEmpty()) {
+        val fromFavorite = request.senderFingerprint?.let { favorites.contains(it) } == true
+        val autoAccept = settings.quickSave.value ||
+            (fromFavorite && settings.autoAcceptFavorites.value)
+        if (autoAccept && pin.isNullOrEmpty()) {
             receiving[request.sessionId] = ReceivingSession(
                 id = request.sessionId,
                 transferId = transferId,
