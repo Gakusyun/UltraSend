@@ -10,6 +10,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -112,7 +117,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -144,6 +151,7 @@ import com.chikika.ultrasend.data.TransferStatus
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -566,6 +574,7 @@ private fun HomeScreen(
     onToggleFavorite: (PeerDevice) -> Unit,
     snackbarHostState: SnackbarHostState,
 ) {
+    var searchTick by remember { mutableStateOf(0) }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
@@ -620,7 +629,10 @@ private fun HomeScreen(
                 HomeHeader(
                     serverState = serverState,
                     onAddDevice = onAddDevice,
-                    onRefresh = onRefresh,
+                    onRefresh = {
+                        searchTick++
+                        onRefresh()
+                    },
                     onOpenHistory = onOpenHistory,
                     onOpenSettings = onOpenSettings,
                 )
@@ -649,7 +661,7 @@ private fun HomeScreen(
             }
 
             if (peers.isEmpty()) {
-                item { EmptyDevices() }
+                item { EmptyDevices(searchTick) }
             } else {
                 val sorted = peers.sortedWith(
                     compareByDescending<PeerDevice> { it.fingerprint.uppercase() in favorites }
@@ -821,24 +833,35 @@ private fun SectionHeader(title: String, count: Int, onRefresh: (() -> Unit)?) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun EmptyDevices() {
+private fun EmptyDevices(searchTick: Int) {
+    // The expressive loading indicator is a continuous animation that costs a
+    // lot of CPU on this device, so it only plays briefly after a search.
+    var animate by remember(searchTick) { mutableStateOf(true) }
+    LaunchedEffect(searchTick) {
+        delay(5_000)
+        animate = false
+    }
     Column(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.size(64.dp),
-        ) {
-            Icon(
-                Icons.Rounded.Wifi,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(18.dp),
-            )
+        if (animate) {
+            LoadingIndicator(modifier = Modifier.size(56.dp))
+        } else {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.size(56.dp),
+            ) {
+                Icon(
+                    Icons.Rounded.Wifi,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
         }
         Spacer(Modifier.height(12.dp))
         Text(stringResource(R.string.empty_devices_title), style = MaterialTheme.typography.titleSmall)
@@ -1769,11 +1792,20 @@ private fun transferSummary(transfer: TransferSession): String {
         TransferStatus.PREPARING -> stringResource(R.string.transfer_preparing)
         TransferStatus.WAITING -> stringResource(R.string.transfer_waiting)
         TransferStatus.WAITING_PIN -> stringResource(R.string.transfer_waiting_pin)
-        TransferStatus.ACTIVE -> stringResource(
-            R.string.transfer_active,
-            formatBytes(done),
-            formatBytes(total),
-        )
+        TransferStatus.ACTIVE -> if (transfer.speed > 0) {
+            stringResource(
+                R.string.transfer_active_speed,
+                formatBytes(done),
+                formatBytes(total),
+                formatBytes(transfer.speed),
+            )
+        } else {
+            stringResource(
+                R.string.transfer_active,
+                formatBytes(done),
+                formatBytes(total),
+            )
+        }
         TransferStatus.COMPLETED -> stringResource(R.string.transfer_completed, formatBytes(total))
         TransferStatus.DECLINED -> transfer.error?.let { errorText(it) } ?: stringResource(R.string.transfer_declined)
         TransferStatus.CANCELLED -> transfer.error?.let { errorText(it) } ?: stringResource(R.string.transfer_cancelled)

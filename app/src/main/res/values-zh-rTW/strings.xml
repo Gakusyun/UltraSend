@@ -170,4 +170,6 @@
     <string name="theme_system">跟隨系統</string>
     <string name="theme_light">淺色</string>
     <string name="theme_dark">深色</string>
+
+    <string name="transfer_active_speed">%1$s / %2$s · %3$s/s</string>
 </resources>

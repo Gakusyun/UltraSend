@@ -73,6 +73,8 @@ data class TransferSession(
     val error: TransferError? = null,
     val startedAt: Long = System.currentTimeMillis(),
     val sessionId: String? = null,
+    /** Bytes per second over the last sample window. */
+    val speed: Long = 0,
 )
 
 data class IncomingPrompt(
@@ -122,12 +124,29 @@ class TransferManager(
     private val browserUploads = ConcurrentHashMap<String, BrowserUpload>()
     private val recordedTransfers = ConcurrentHashMap.newKeySet<String>()
     private val lastProgressAt = ConcurrentHashMap<String, Long>()
+    private val speedSamples = ConcurrentHashMap<String, SpeedSample>()
 
     override val pin: String?
         get() = settings.pin.value.takeIf { it.isNotBlank() }
 
     fun rememberPeer(peer: PeerDevice) {
         peersByFingerprint[peer.fingerprint] = peer
+    }
+
+    /** Exponential moving average of the transfer rate, updated at most every 500 ms. */
+    private fun trackSpeed(transferId: String, bytes: Long): Long {
+        val now = System.currentTimeMillis()
+        val sample = speedSamples.getOrPut(transferId) { SpeedSample(bytes, now, 0) }
+        val elapsed = now - sample.at
+        if (elapsed < 500) return sample.rate
+        val delta = bytes - sample.bytes
+        val instant = if (delta > 0) delta * 1000 / elapsed else 0
+        val rate = if (sample.rate == 0L) instant else (sample.rate * 2 + instant) / 3
+        sample.bytes = bytes
+        sample.at = now
+        sample.rate = rate
+        updateSession(transferId) { it.copy(speed = rate) }
+        return rate
     }
 
     // ---- incoming ----
@@ -214,6 +233,9 @@ class TransferManager(
         if (now - last < PROGRESS_INTERVAL_MS && bytes < total) return
         lastProgressAt[key] = now
         updateFile(session.transferId, fileId) { it.copy(progress = bytes) }
+        val totalDone = _transfers.value.firstOrNull { it.id == session.transferId }
+            ?.files?.sumOf { it.progress } ?: bytes
+        trackSpeed(session.transferId, totalDone)
     }
 
     override fun onUploadFinished(sessionId: String, fileId: String, success: Boolean) {
@@ -428,6 +450,9 @@ class TransferManager(
                         current.copy(progress = copied)
                     } else current
                 }
+                val totalDone = _transfers.value.firstOrNull { it.id == transferId }
+                    ?.files?.sumOf { it.progress } ?: copied
+                trackSpeed(transferId, totalDone)
             }
             when (upload) {
                 UploadResult.Success -> updateFile(transferId, file.id) {
@@ -602,6 +627,7 @@ class TransferManager(
             else -> false
         }
         if (!finished || session.files.isEmpty()) return
+        speedSamples.remove(session.id)
         if (!recordedTransfers.add(session.id)) return
         history.add(
             HistoryEntry(
@@ -708,6 +734,8 @@ class TransferManager(
         val output: OutputStream,
         val file: File?,
     )
+
+    private class SpeedSample(var bytes: Long, var at: Long, var rate: Long)
 
     private class BrowserUpload(
         val transferId: String,

@@ -170,4 +170,6 @@
     <string name="theme_system">システムに従う</string>
     <string name="theme_light">ライト</string>
     <string name="theme_dark">ダーク</string>
+
+    <string name="transfer_active_speed">%1$s / %2$s · %3$s/s</string>
 </resources>

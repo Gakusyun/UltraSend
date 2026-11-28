@@ -240,4 +240,6 @@
     <string name="theme_system">Follow system</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+
+    <string name="transfer_active_speed">%1$s / %2$s · %3$s/s</string>
 </resources>
