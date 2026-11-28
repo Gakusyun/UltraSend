@@ -15,7 +15,6 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSink
 import java.io.InputStream
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class RegisterResult(val info: RegisterDto, val certFingerprint: String?)
@@ -38,31 +37,56 @@ sealed interface UploadResult {
 /** HTTP client for LocalSend protocol v2.2, pinned to a peer certificate. */
 class PeerClient(private val identity: DeviceIdentity) {
 
-    private val clients = ConcurrentHashMap<String, OkHttpClient>()
+    /**
+     * One client per pinned fingerprint. Bounded so scanning or manually
+     * adding many devices cannot grow thread pools without limit.
+     */
+    private val clients = object : LinkedHashMap<String, OkHttpClient>(16, 0.75f, true) {}
 
     private fun clientFor(expectedFingerprint: String?): OkHttpClient {
         val key = expectedFingerprint?.uppercase() ?: "-"
-        return clients.getOrPut(key) {
-            val (context, trust) = Tls.clientContext(identity, key.takeIf { it != "-" })
-            OkHttpClient.Builder()
-                .sslSocketFactory(context.socketFactory, trust)
-                .hostnameVerifier { _, _ -> true }
-                .connectTimeout(6, TimeUnit.SECONDS)
-                .readTimeout(150, TimeUnit.SECONDS)
-                .writeTimeout(0, TimeUnit.SECONDS)
-                .callTimeout(0, TimeUnit.SECONDS)
-                .retryOnConnectionFailure(false)
-                .build()
+        return synchronized(clients) {
+            clients[key] ?: buildClient(key).also {
+                clients[key] = it
+                while (clients.size > MAX_CLIENTS) {
+                    val eldest = clients.entries.first()
+                    clients.remove(eldest.key)
+                    eldest.value.dispatcher.executorService.shutdown()
+                    eldest.value.connectionPool.evictAll()
+                }
+            }
         }
     }
 
-    private fun plainClient(): OkHttpClient = clients.getOrPut("http") {
-        OkHttpClient.Builder()
+    private fun buildClient(key: String): OkHttpClient {
+        val (context, trust) = Tls.clientContext(identity, key.takeIf { it != "-" })
+        return OkHttpClient.Builder()
+            .sslSocketFactory(context.socketFactory, trust)
+            .hostnameVerifier { _, _ -> true }
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(150, TimeUnit.SECONDS)
+            .writeTimeout(0, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
+    }
+
+    private fun plainClient(): OkHttpClient = synchronized(clients) {
+        clients["http"] ?: OkHttpClient.Builder()
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(150, TimeUnit.SECONDS)
             .writeTimeout(0, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
             .build()
+            .also { client ->
+                clients["http"] = client
+                while (clients.size > MAX_CLIENTS) {
+                    val eldest = clients.entries.first()
+                    clients.remove(eldest.key)
+                    eldest.value.dispatcher.executorService.shutdown()
+                    eldest.value.connectionPool.evictAll()
+                }
+            }
     }
 
     suspend fun register(
@@ -123,7 +147,8 @@ class PeerClient(private val identity: DeviceIdentity) {
                         PrepareResult.Accepted(dto.sessionId, dto.files)
                     }
                     204 -> PrepareResult.NoContent
-                    401, 429 -> PrepareResult.PinRequired
+                    401 -> PrepareResult.PinRequired
+                    429 -> PrepareResult.Busy
                     403 -> PrepareResult.Declined
                     409 -> PrepareResult.Busy
                     else -> PrepareResult.Failed("HTTP ${response.code}")
@@ -224,5 +249,6 @@ class PeerClient(private val identity: DeviceIdentity) {
     companion object {
         private const val TAG = "PeerClient"
         private val JSON = "application/json; charset=utf-8".toMediaType()
+        private const val MAX_CLIENTS = 16
     }
 }

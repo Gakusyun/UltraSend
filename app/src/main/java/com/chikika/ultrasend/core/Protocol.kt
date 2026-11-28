@@ -80,7 +80,4 @@ data class PeerDevice(
     val port: Int,
     val protocol: String,
     val lastSeen: Long = System.currentTimeMillis(),
-) {
-    val isHttps: Boolean get() = protocol.equals("https", ignoreCase = true)
-    val displayModel: String get() = deviceModel?.takeIf { it.isNotBlank() } ?: "Unknown device"
-}
+)

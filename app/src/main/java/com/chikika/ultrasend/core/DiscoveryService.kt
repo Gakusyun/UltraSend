@@ -3,6 +3,7 @@ package com.chikika.ultrasend.core
 import android.content.Context
 import android.net.wifi.WifiManager
 import android.util.Log
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,7 +31,11 @@ class DiscoveryService(
     private val onPeer: (PeerDevice) -> Unit,
 ) {
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
+            Log.e(TAG, "Unhandled discovery error", e)
+        }
+    )
     private var socket: MulticastSocket? = null
     private var receiveJob: Job? = null
     private var multicastLock: WifiManager.MulticastLock? = null
@@ -50,6 +55,7 @@ class DiscoveryService(
         val net = openSocket()
         if (net == null) {
             Log.w(TAG, "Could not open multicast socket")
+            releaseLock()
             return
         }
         running = true
@@ -64,6 +70,7 @@ class DiscoveryService(
     }
 
     private fun acquireLock() {
+        if (multicastLock != null) return
         runCatching {
             val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return
             multicastLock = wifi.createMulticastLock("ultrasend-discovery").apply {
@@ -71,6 +78,11 @@ class DiscoveryService(
                 acquire()
             }
         }.onFailure { Log.w(TAG, "multicast lock failed", it) }
+    }
+
+    private fun releaseLock() {
+        multicastLock?.release()
+        multicastLock = null
     }
 
     private fun openSocket(): MulticastSocket? {
@@ -147,29 +159,36 @@ class DiscoveryService(
 
     fun announce() {
         val s = socket ?: return
-        val json = LsJson.encodeToString(MulticastMessageDto.serializer(), localInfo().toMulticast())
-        val bytes = json.toByteArray(Charsets.UTF_8)
-        val group = InetAddress.getByName(MULTICAST_GROUP)
-        val targets = interfaces.ifEmpty {
-            listOfNotNull(NetworkInterface.getByInetAddress(InetAddress.getLocalHost()))
-        }
-        for (ni in targets) {
-            runCatching {
-                s.networkInterface = ni
-                val packet = DatagramPacket(bytes, bytes.size, group, DEFAULT_PORT)
-                s.send(packet)
+        runCatching {
+            val json = LsJson.encodeToString(MulticastMessageDto.serializer(), localInfo().toMulticast())
+            val bytes = json.toByteArray(Charsets.UTF_8)
+            val group = InetAddress.getByName(MULTICAST_GROUP)
+            val targets = interfaces.ifEmpty {
+                // InetAddress.getLocalHost() throws UnknownHostException on many
+                // Android builds, which used to crash the announce coroutine.
+                NetworkInterface.getNetworkInterfaces().toList().filter {
+                    runCatching { it.isUp && it.supportsMulticast() && !it.isLoopback }.getOrDefault(false)
+                }
             }
-        }
+            for (ni in targets) {
+                runCatching {
+                    s.networkInterface = ni
+                    val packet = DatagramPacket(bytes, bytes.size, group, DEFAULT_PORT)
+                    s.send(packet)
+                }
+            }
+        }.onFailure { Log.d(TAG, "announce failed: ${it.message}") }
     }
 
     fun stop() {
         running = false
         receiveJob?.cancel()
         announceJob?.cancel()
+        receiveJob = null
+        announceJob = null
         socket?.close()
         socket = null
-        multicastLock?.release()
-        multicastLock = null
+        releaseLock()
     }
 
     private fun RegisterDto.toMulticast() = MulticastMessageDto(
