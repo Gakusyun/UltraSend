@@ -9,7 +9,8 @@ class UltraSendApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        container = AppContainer(this).also { it.start() }
+        container = AppContainer(this)
+        if (container.settings.serviceEnabled.value) container.start()
     }
 
     companion object {

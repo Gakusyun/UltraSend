@@ -47,6 +47,10 @@ class SettingsRepository(context: Context) {
     )
     val deviceModel: StateFlow<String> = _deviceModel.asStateFlow()
 
+    /** Whether the foreground receive service should be running. */
+    private val _serviceEnabled = MutableStateFlow(prefs.getBoolean(KEY_SERVICE_ENABLED, true))
+    val serviceEnabled: StateFlow<Boolean> = _serviceEnabled.asStateFlow()
+
     init {
         // Drop any PIN persisted by older builds.
         if (prefs.contains(KEY_PIN)) prefs.edit().remove(KEY_PIN).apply()
@@ -99,6 +103,11 @@ class SettingsRepository(context: Context) {
         _language.value = tag
     }
 
+    fun setServiceEnabled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_SERVICE_ENABLED, value).apply()
+        _serviceEnabled.value = value
+    }
+
     fun enablePin() {
         _pin.value = newPin()
     }
@@ -127,5 +136,6 @@ class SettingsRepository(context: Context) {
         private const val KEY_AUTO_ACCEPT_FAVORITES = "auto_accept_favorites"
         private const val KEY_DEVICE_TYPE = "device_type"
         private const val KEY_DEVICE_MODEL = "device_model"
+        private const val KEY_SERVICE_ENABLED = "service_enabled"
     }
 }

@@ -23,7 +23,7 @@ class TransferActionReceiver : BroadcastReceiver() {
                 return
             }
             ACTION_STOP_SERVICE -> {
-                container.stop()
+                container.setServiceEnabled(false)
                 context.stopService(Intent(context, UltraSendService::class.java))
                 return
             }

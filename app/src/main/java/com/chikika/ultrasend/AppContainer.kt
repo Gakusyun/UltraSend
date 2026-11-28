@@ -2,6 +2,7 @@ package com.chikika.ultrasend
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.chikika.ultrasend.core.DEFAULT_PORT
 import com.chikika.ultrasend.core.DeviceIdentity
 import com.chikika.ultrasend.core.DiscoveryService
@@ -21,6 +22,7 @@ import com.chikika.ultrasend.data.TransferManager
 import com.chikika.ultrasend.data.TransferNotifier
 import com.chikika.ultrasend.data.TransferStatus
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,7 +33,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet4Address
 import java.net.NetworkInterface
@@ -63,7 +66,12 @@ data class WebReceiveState(
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
+            Log.e(TAG, "Unhandled error in AppContainer", e)
+        }
+    )
+    private val lifecycleLock = Mutex()
 
     val identity: DeviceIdentity = IdentityStore.loadOrCreate(context.filesDir)
     val settings = SettingsRepository(context)
@@ -120,6 +128,7 @@ class AppContainer(context: Context) {
     private var started = false
 
     private var monitorJob: Job? = null
+    private var pruneJob: Job? = null
 
     fun localInfo(): RegisterDto = RegisterDto(
         alias = settings.alias.value,
@@ -137,7 +146,13 @@ class AppContainer(context: Context) {
             if (started) return
             started = true
         }
-        scope.launch { startInternal() }
+        // Serialise start/stop on one lock so a fast toggle cannot apply them
+        // out of order (stop landing after the new start and closing its socket).
+        scope.launch {
+            lifecycleLock.withLock {
+                if (started) startInternal()
+            }
+        }
     }
 
     private fun startInternal() {
@@ -150,9 +165,11 @@ class AppContainer(context: Context) {
             )
             discovery.start()
         } catch (e: Exception) {
+            Log.w(TAG, "Cannot start listener", e)
             _serverState.value = ServerState(running = false, error = e.message)
         }
-        scope.launch {
+        pruneJob?.cancel()
+        pruneJob = scope.launch {
             while (isActive) {
                 delay(10_000)
                 prunePeers()
@@ -175,17 +192,31 @@ class AppContainer(context: Context) {
             if (!started) return
             started = false
         }
-        scope.launch { stopInternal() }
+        scope.launch {
+            lifecycleLock.withLock {
+                if (!started) stopInternal()
+            }
+        }
     }
 
     private fun stopInternal() {
+        pruneJob?.cancel()
+        pruneJob = null
         runCatching { discovery.stop() }
         runCatching { server.stop() }
+        transfers.cancelActive()
         stopWebShareInternal()
         stopWebReceiveInternal()
+        port = 0
         _peers.value = emptyList()
         _serverState.value = ServerState(running = false)
         transferNotifier.clear()
+    }
+
+    /** Applies the settings toggle and persists it so a restart honours it. */
+    fun setServiceEnabled(enabled: Boolean) {
+        settings.setServiceEnabled(enabled)
+        if (enabled) start() else stop()
     }
 
     /** Adds a device by IP, bypassing multicast discovery. */
@@ -322,16 +353,17 @@ class AppContainer(context: Context) {
     // ---- web receive (browser -> phone) ----
 
     private val browserSink = object : WebReceiveServer.UploadSink {
-        override fun requestUploadSync(request: WebReceiveServer.UploadRequest): String? {
+        override suspend fun requestUpload(request: WebReceiveServer.UploadRequest): String? {
             if (!settings.autoAcceptBrowser.value) {
                 val answer = CompletableDeferred<Boolean>()
                 browserAnswers[request.id] = answer
                 _browserUploadPending.value = _browserUploadPending.value + request
-                val approved = runBlocking {
-                    withTimeoutOrNull(BROWSER_APPROVAL_TIMEOUT_MS) { answer.await() }
-                } ?: false
-                browserAnswers.remove(request.id)
-                _browserUploadPending.value = _browserUploadPending.value.filterNot { it.id == request.id }
+                val approved = try {
+                    withTimeoutOrNull(BROWSER_APPROVAL_TIMEOUT_MS) { answer.await() } ?: false
+                } finally {
+                    browserAnswers.remove(request.id)
+                    _browserUploadPending.value = _browserUploadPending.value.filterNot { it.id == request.id }
+                }
                 if (!approved) return null
             }
             return transfers.beginBrowserUpload(request.name, request.size)
@@ -417,6 +449,7 @@ class AppContainer(context: Context) {
     fun localAddresses(): List<String> = localAddressesStatic()
 
     companion object {
+        private const val TAG = "AppContainer"
         private const val PEER_TTL_MS = 40_000L
         private const val BROWSER_APPROVAL_TIMEOUT_MS = 60_000L
 

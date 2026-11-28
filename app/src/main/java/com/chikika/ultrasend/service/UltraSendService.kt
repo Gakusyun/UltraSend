@@ -61,18 +61,28 @@ class UltraSendService : Service() {
                 ),
             )
             .build()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // specialUse has no daily runtime cap, unlike dataSync on Android 15.
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
+            // Older releases read the type from the manifest.
             startForeground(NOTIFICATION_ID, notification)
         }
         return START_STICKY
     }
 
+    /**
+     * The listener has no natural end, but the system may still ask a
+     * long-running foreground service to stop; honour it instead of being
+     * killed abruptly.
+     */
+    override fun onTimeout(startId: Int) {
+        stopSelf()
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun createChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
             CHANNEL_ID,
