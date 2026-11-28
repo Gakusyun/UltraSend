@@ -5,6 +5,17 @@ import android.net.Uri
 import android.text.TextUtils
 import android.util.Log
 import com.chikika.ultrasend.R
+import com.chikika.ultrasend.core.http.htmlLang
+import com.chikika.ultrasend.core.http.htmlPage
+import com.chikika.ultrasend.core.http.parseCookies
+import com.chikika.ultrasend.core.http.parseQuery
+import com.chikika.ultrasend.core.http.readLine
+import com.chikika.ultrasend.core.http.respondEmpty
+import com.chikika.ultrasend.core.http.respondHtml
+import com.chikika.ultrasend.core.http.respondRedirect
+import com.chikika.ultrasend.core.http.sanitizeMime
+import com.chikika.ultrasend.util.formatBytes
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,20 +23,16 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import java.io.BufferedInputStream
 import java.io.Closeable
-import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.URLDecoder
 import java.net.URLEncoder
-import java.util.Locale
+import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.random.Random
 
 /**
  * Plain-HTTP sharing for browsers.
@@ -56,9 +63,13 @@ class WebShareServer(
         val time: Long = System.currentTimeMillis(),
     )
 
-    val code: String = (100_000 + Random.nextInt(900_000)).toString()
+    val code: String = (100_000 + SecureRandom().nextInt(900_000)).toString()
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
+            Log.e(TAG, "Unhandled web server error", e)
+        }
+    )
     private val permits = Semaphore(8)
     private val approved = ConcurrentHashMap.newKeySet<String>()
     private val denied = ConcurrentHashMap.newKeySet<String>()
@@ -68,8 +79,6 @@ class WebShareServer(
 
     @Volatile
     private var expiresAt: Long = 0
-
-    fun remainingMillis(): Long = (expiresAt - System.currentTimeMillis()).coerceAtLeast(0)
 
     @Volatile
     private var socket: ServerSocket? = null
@@ -133,13 +142,19 @@ class WebShareServer(
 
     private suspend fun acceptLoop(server: ServerSocket) {
         while (!server.isClosed) {
+            permits.acquire()
             val client = try {
                 server.accept()
             } catch (e: Exception) {
+                permits.release()
                 break
             }
-            permits.withPermit {
-                scope.launch { handle(client) }
+            scope.launch {
+                try {
+                    handle(client)
+                } finally {
+                    permits.release()
+                }
             }
         }
     }
@@ -326,7 +341,8 @@ class WebShareServer(
             </a>
             """.trimIndent()
         }
-        return page(
+        return htmlPage(
+            lang = htmlLang(context),
             title = title,
             body = """
                 <h1>$heading</h1>
@@ -351,7 +367,8 @@ class WebShareServer(
             error != null -> "<p class=\"error\">${TextUtils.htmlEncode(error)}</p>"
             else -> ""
         }
-        return page(
+        return htmlPage(
+            lang = htmlLang(context),
             title = title,
             body = """
                 <h1>$title</h1>
@@ -373,7 +390,8 @@ class WebShareServer(
     private fun waitingHtml(): String {
         val title = context.getString(R.string.web_pair_waiting)
         val hint = context.getString(R.string.web_pair_refresh)
-        return page(
+        return htmlPage(
+            lang = htmlLang(context),
             title = title,
             body = """
                 <div class="card center">
@@ -384,138 +402,6 @@ class WebShareServer(
             """.trimIndent(),
             head = "<meta http-equiv=\"refresh\" content=\"2;url=/wait\">",
         )
-    }
-
-    private fun page(title: String, body: String, head: String): String {
-        return """
-            <!doctype html>
-            <html lang="en">
-            <head>
-              <meta charset="utf-8">
-              <meta name="viewport" content="width=device-width, initial-scale=1">
-              <title>$title</title>
-              $head
-              <style>
-                :root { color-scheme: light dark; --bg:#f7f8f4; --fg:#1b1d19; --muted:#5d6158; --card:#ffffff; --line:#e2e5dc; --accent:#4f6b3a; --on-accent:#ffffff; }
-                @media (prefers-color-scheme: dark) {
-                  :root { --bg:#111310; --fg:#eef0e8; --muted:#a9aea2; --card:#1c1f1a; --line:#2b2f28; --accent:#b5d39a; --on-accent:#1d2a13; }
-                }
-                * { box-sizing: border-box; }
-                body { margin:0; padding:24px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--fg); }
-                main { max-width:640px; margin:0 auto; }
-                h1 { font-size:28px; line-height:1.15; margin:0 0 8px; letter-spacing:-0.5px; }
-                .sub { color:var(--muted); margin:0 0 16px; }
-                .card { background:var(--card); border:1px solid var(--line); border-radius:28px; padding:20px; margin:16px 0; }
-                .center { text-align:center; }
-                label { display:block; font-size:13px; color:var(--muted); margin-bottom:8px; }
-                input { width:100%; padding:16px; font-size:28px; letter-spacing:8px; text-align:center; border-radius:18px; border:1px solid var(--line); background:transparent; color:var(--fg); }
-                button { width:100%; margin-top:12px; padding:16px; font-size:16px; font-weight:600; border:0; border-radius:999px; background:var(--accent); color:var(--on-accent); }
-                .or { text-align:center; color:var(--muted); margin:12px 0; }
-                .secondary { display:block; text-align:center; padding:14px; border-radius:999px; border:1px solid var(--line); color:var(--fg); text-decoration:none; }
-                .file { display:block; padding:16px; margin-bottom:10px; background:var(--card); border-radius:24px; color:inherit; text-decoration:none; border:1px solid var(--line); }
-                .meta { display:flex; justify-content:space-between; gap:12px; }
-                .name { font-weight:600; overflow-wrap:anywhere; }
-                .size { color:var(--muted); white-space:nowrap; }
-                .type { color:var(--muted); font-size:12px; }
-                .error { color:#c0392b; background:rgba(192,57,43,.1); padding:12px 16px; border-radius:16px; }
-                footer { color:var(--muted); font-size:12px; margin-top:24px; text-align:center; }
-                .spinner { width:44px; height:44px; margin:8px auto 16px; border-radius:50%; border:5px solid var(--line); border-top-color:var(--accent); animation:spin 1s linear infinite; }
-                @keyframes spin { to { transform:rotate(360deg); } }
-              </style>
-            </head>
-            <body><main>$body</main></body>
-            </html>
-        """.trimIndent()
-    }
-
-    private fun respondHtml(output: OutputStream, status: Int, html: String, extraHeaders: String) {
-        val body = html.toByteArray(Charsets.UTF_8)
-        val header = "HTTP/1.1 $status ${reason(status)}\r\n" +
-            "Content-Type: text/html; charset=utf-8\r\n" +
-            "Content-Length: ${body.size}\r\n" +
-            "Cache-Control: no-store\r\n" +
-            extraHeaders +
-            "Connection: close\r\n\r\n"
-        output.write(header.toByteArray(Charsets.UTF_8))
-        output.write(body)
-        output.flush()
-    }
-
-    private fun respondEmpty(output: OutputStream, status: Int) {
-        val header = "HTTP/1.1 $status ${reason(status)}\r\n" +
-            "Content-Length: 0\r\nConnection: close\r\n\r\n"
-        output.write(header.toByteArray(Charsets.UTF_8))
-        output.flush()
-    }
-
-    private fun respondRedirect(output: OutputStream, location: String, extraHeaders: String) {
-        val header = "HTTP/1.1 302 Found\r\nLocation: $location\r\n" +
-            "Content-Length: 0\r\n" +
-            extraHeaders +
-            "Connection: close\r\n\r\n"
-        output.write(header.toByteArray(Charsets.UTF_8))
-        output.flush()
-    }
-
-    private fun readLine(input: InputStream): String? {
-        val builder = StringBuilder()
-        while (true) {
-            val b = input.read()
-            if (b < 0) return if (builder.isEmpty()) null else builder.toString()
-            if (builder.length > 8192) return null
-            if (b == '\n'.code) {
-                if (builder.endsWith("\r")) builder.setLength(builder.length - 1)
-                return builder.toString()
-            }
-            builder.append(b.toChar())
-        }
-    }
-
-    private fun parseCookies(header: String?): Map<String, String> {
-        if (header.isNullOrBlank()) return emptyMap()
-        return header.split(';').mapNotNull { part ->
-            val index = part.indexOf('=')
-            if (index <= 0) null else part.substring(0, index).trim() to part.substring(index + 1).trim()
-        }.toMap()
-    }
-
-    private fun parseQuery(query: String): Map<String, String> {
-        if (query.isBlank()) return emptyMap()
-        return query.split('&').mapNotNull { part ->
-            val index = part.indexOf('=')
-            if (index <= 0) null else {
-                runCatching {
-                    URLDecoder.decode(part.substring(0, index), "UTF-8") to
-                        URLDecoder.decode(part.substring(index + 1), "UTF-8")
-                }.getOrNull()
-            }
-        }.toMap()
-    }
-
-    private fun sanitizeMime(mime: String): String =
-        if (mime.contains('/')) mime else "application/octet-stream"
-
-    private fun reason(status: Int): String = when (status) {
-        200 -> "OK"
-        302 -> "Found"
-        400 -> "Bad Request"
-        403 -> "Forbidden"
-        404 -> "Not Found"
-        405 -> "Method Not Allowed"
-        429 -> "Too Many Requests"
-        else -> "Status"
-    }
-
-    private fun formatBytes(bytes: Long): String {
-        if (bytes < 1024) return "$bytes B"
-        val units = arrayOf("KB", "MB", "GB", "TB")
-        var value = bytes.toDouble()
-        var index = -1
-        while (value >= 1024 && index < units.lastIndex) {
-            value /= 1024
-            index++
-        }
-        return String.format(Locale.US, if (value >= 100 || index == 0) "%.0f %s" else "%.1f %s", value, units[index])
     }
 
     companion object {
