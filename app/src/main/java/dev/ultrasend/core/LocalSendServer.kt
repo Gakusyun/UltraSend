@@ -1,0 +1,671 @@
+package dev.ultrasend.core
+
+import android.net.Uri
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.BufferedInputStream
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.Closeable
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.SSLSocket
+
+/**
+ * Minimal HTTP/1.1 server for LocalSend protocol v2.2.
+ *
+ * Only the endpoints UltraSend needs are implemented. Every response closes the
+ * connection; uploads are streamed straight into the receiver's target.
+ */
+class LocalSendServer(
+    private val identity: DeviceIdentity,
+    private val localInfo: () -> RegisterDto,
+    private val delegate: Delegate,
+) : Closeable {
+
+    interface Delegate {
+        /** Optional PIN required for prepare-upload. */
+        val pin: String?
+
+        /**
+         * Called on prepare-upload. Returns the IDs of accepted files, or null
+         * to decline. An empty set means "nothing to transfer" (204).
+         */
+        suspend fun onPrepareUpload(request: IncomingFileRequest): Set<String>?
+
+        /** Open the destination for an accepted upload. Null aborts with 500. */
+        fun openUploadTarget(sessionId: String, file: FileDto): OutputStream?
+
+        fun onUploadProgress(sessionId: String, fileId: String, bytes: Long)
+
+        /** [success] false means the partial destination was discarded. */
+        fun onUploadFinished(sessionId: String, fileId: String, success: Boolean)
+
+        fun onRegister(peer: PeerDevice)
+
+        fun onSessionEnd(sessionId: String)
+
+        /** A cancel for a session this server does not own (outgoing transfer). */
+        fun onCancelReceived(sessionId: String)
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val connectionPermits = Semaphore(MAX_CONNECTIONS)
+    private val sessionLock = Mutex()
+
+    @Volatile
+    private var serverSocket: ServerSocket? = null
+
+    @Volatile
+    private var pendingSessionId: String? = null
+    private var pendingJob: Job? = null
+    private var active: UploadSession? = null
+
+    /** The port the server is listening on, or 0 when stopped. */
+    @Volatile
+    var port: Int = 0
+        private set
+
+    @Volatile
+    var isRunning: Boolean = false
+        private set
+
+    fun start(): Int {
+        if (isRunning) return port
+        val context = Tls.serverContext(identity)
+        var lastError: Exception? = null
+        for (candidate in DEFAULT_PORT until DEFAULT_PORT + 20) {
+            try {
+                val socket = context.serverSocketFactory.createServerSocket() as SSLServerSocket
+                socket.reuseAddress = true
+                socket.needClientAuth = true
+                socket.bind(InetSocketAddress(candidate), 50)
+                serverSocket = socket
+                port = candidate
+                break
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        val socket = serverSocket ?: throw IllegalStateException("No free port", lastError)
+        isRunning = true
+        scope.launch { acceptLoop(socket) }
+        Log.i(TAG, "Listening on https://0.0.0.0:$port")
+        return port
+    }
+
+    private suspend fun acceptLoop(socket: ServerSocket) {
+        while (isRunning) {
+            val client = try {
+                socket.accept()
+            } catch (e: Exception) {
+                if (isRunning) Log.w(TAG, "accept failed", e)
+                break
+            }
+            connectionPermits.withPermit {
+                scope.launch { handleClient(client) }
+            }
+        }
+    }
+
+    private suspend fun handleClient(raw: Socket) {
+        raw.use { socket ->
+            try {
+                socket.soTimeout = SOCKET_TIMEOUT_MS
+                val ssl = socket as? SSLSocket
+                ssl?.startHandshake()
+                val fingerprint = ssl?.peerFingerprintOrNull()
+                val input = BufferedInputStream(socket.getInputStream())
+                val output = socket.getOutputStream()
+                val head = readHead(input) ?: return
+                dispatch(socket, head, input, output, fingerprint)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.d(TAG, "connection error: ${e.message}")
+            }
+        }
+    }
+
+    private suspend fun dispatch(
+        socket: Socket,
+        head: RequestHead,
+        input: InputStream,
+        output: OutputStream,
+        fingerprint: String?,
+    ) {
+        val path = head.target.substringBefore('?')
+        val query = Uri.parse("http://local$" + head.target).queryParameterMap()
+        val remoteIp = socket.inetAddress?.hostAddress ?: ""
+        Log.d(TAG, "${head.method} $path from $remoteIp")
+
+        if (head.headers["expect"]?.equals("100-continue", ignoreCase = true) == true) {
+            output.write("HTTP/1.1 100 Continue\r\n\r\n".toByteArray())
+            output.flush()
+        }
+
+        when {
+            head.method == "GET" && path in INFO_PATHS -> {
+                respondJson(output, 200, LsJson.encodeToString(RegisterDto.serializer(), localInfo()))
+            }
+
+            head.method == "POST" && path == PREFIX + "register" -> {
+                val body = input.readBody(head) { it.readBytesLimited(MAX_JSON_BODY) }
+                val dto = runCatching {
+                    LsJson.decodeFromString(RegisterDto.serializer(), body.decodeToString())
+                }.getOrNull()
+                if (dto == null) {
+                    respondEmpty(output, 400)
+                    return
+                }
+                // On TLS a registration is only trusted when the claimed
+                // fingerprint is the one the client certificate proves.
+                if (fingerprint != null && dto.fingerprint.equals(fingerprint, ignoreCase = true)) {
+                    delegate.onRegister(
+                        PeerDevice(
+                            fingerprint = fingerprint.uppercase(),
+                            alias = dto.alias,
+                            deviceModel = dto.deviceModel,
+                            deviceType = dto.deviceType ?: "desktop",
+                            host = remoteIp,
+                            port = dto.port,
+                            protocol = dto.protocol,
+                        )
+                    )
+                }
+                respondJson(output, 200, LsJson.encodeToString(RegisterDto.serializer(), localInfo()))
+            }
+
+            head.method == "POST" && path == PREFIX + "prepare-upload" -> {
+                handlePrepareUpload(output, input, head, remoteIp, fingerprint, query)
+            }
+
+            head.method == "POST" && path == PREFIX + "upload" -> {
+                handleUpload(output, input, head, remoteIp, query)
+            }
+
+            head.method == "POST" && path == PREFIX + "cancel" -> {
+                handleCancel(output, query)
+            }
+
+            path == PREFIX + "show" -> {
+                respondEmpty(output, 200)
+            }
+
+            else -> respondEmpty(output, 404)
+        }
+    }
+
+    private suspend fun handlePrepareUpload(
+        output: OutputStream,
+        input: InputStream,
+        head: RequestHead,
+        remoteIp: String,
+        fingerprint: String?,
+        query: Map<String, String>,
+    ) {
+        val pin = delegate.pin
+        if (!pin.isNullOrEmpty() && query["pin"] != pin) {
+            respondEmpty(output, 401)
+            return
+        }
+
+        val body = input.readBody(head) { it.readBytesLimited(MAX_JSON_BODY) }
+        val request = runCatching {
+            LsJson.decodeFromString(PrepareUploadRequestDto.serializer(), body.decodeToString())
+        }.getOrNull()
+        if (request == null || request.files.isEmpty()) {
+            respondEmpty(output, 400)
+            return
+        }
+        // A client certificate must match the fingerprint the sender claims.
+        if (fingerprint != null && !request.info.fingerprint.equals(fingerprint, ignoreCase = true)) {
+            respondEmpty(output, 403)
+            return
+        }
+
+        val sessionId = UUID.randomUUID().toString()
+        val job = kotlinx.coroutines.currentCoroutineContext()[Job]
+        sessionLock.withLock {
+            if (pendingSessionId != null || active != null) {
+                respondEmpty(output, 409)
+                return
+            }
+            pendingSessionId = sessionId
+            pendingJob = job
+        }
+
+        val accepted: Set<String>? = try {
+            withTimeoutOrNull(DECISION_TIMEOUT_MS) {
+                delegate.onPrepareUpload(
+                    IncomingFileRequest(
+                        sessionId = sessionId,
+                        sender = request.info,
+                        senderIp = remoteIp,
+                        senderFingerprint = fingerprint?.uppercase(),
+                        files = request.files,
+                    )
+                )
+            }
+        } catch (e: CancellationException) {
+            clearPending(sessionId, job)
+            respondEmpty(output, 403)
+            return
+        } catch (e: Exception) {
+            Log.w(TAG, "prepare-upload handler failed", e)
+            null
+        }
+
+        val acceptedIds = accepted.orEmpty()
+        if (accepted == null) {
+            clearPending(sessionId, job)
+            respondEmpty(output, 403)
+            return
+        }
+        if (acceptedIds.isEmpty()) {
+            clearPending(sessionId, job)
+            respondEmpty(output, 204)
+            return
+        }
+
+        val sessionFiles = request.files.filterKeys { it in acceptedIds }
+        val tokens = sessionFiles.keys.associateWith { UUID.randomUUID().toString() }
+        sessionLock.withLock {
+            if (pendingSessionId == sessionId) {
+                pendingSessionId = null
+                pendingJob = null
+                active = UploadSession(
+                    id = sessionId,
+                    senderIp = remoteIp,
+                    files = sessionFiles,
+                    tokens = tokens,
+                    remaining = tokens.keys.toMutableSet(),
+                )
+            }
+        }
+        val response = PrepareUploadResponseDto(sessionId = sessionId, files = tokens)
+        respondJson(output, 200, LsJson.encodeToString(PrepareUploadResponseDto.serializer(), response))
+    }
+
+    private suspend fun handleUpload(
+        output: OutputStream,
+        input: InputStream,
+        head: RequestHead,
+        remoteIp: String,
+        query: Map<String, String>,
+    ) {
+        val sessionId = query["sessionId"]
+        val fileId = query["fileId"]
+        val token = query["token"]
+        if (sessionId == null || fileId == null || token == null) {
+            respondEmpty(output, 400)
+            return
+        }
+
+        val session = sessionLock.withLock { active }
+        if (session == null || session.id != sessionId) {
+            respondEmpty(output, 403)
+            return
+        }
+        if (session.cancelled) {
+            respondEmpty(output, 403)
+            return
+        }
+        if (session.files[fileId] == null || session.tokens[fileId] != token) {
+            respondEmpty(output, 403)
+            return
+        }
+        if (session.senderIp.isNotEmpty() && remoteIp.isNotEmpty() && session.senderIp != remoteIp) {
+            respondEmpty(output, 403)
+            return
+        }
+        if (fileId !in session.remaining) {
+            respondEmpty(output, 403)
+            return
+        }
+
+        val file = session.files.getValue(fileId)
+        val target = delegate.openUploadTarget(sessionId, file)
+        if (target == null) {
+            respondEmpty(output, 500)
+            return
+        }
+
+        var success = false
+        try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            var copiedTotal = 0L
+            copyBody(input, target, digest) { copied ->
+                copiedTotal = copied
+                delegate.onUploadProgress(sessionId, fileId, copied)
+            }
+            if (file.size > 0 && copiedTotal != file.size) {
+                Log.w(TAG, "Size mismatch for ${file.fileName}: expected ${file.size}, got $copiedTotal")
+                respondEmpty(output, 500)
+                return
+            }
+            val actual = sha256Hex(digest.digest())
+            if (file.sha256 != null && !file.sha256.equals(actual, ignoreCase = true)) {
+                Log.w(TAG, "Checksum mismatch for ${file.fileName}")
+                respondEmpty(output, 500)
+                return
+            }
+            success = true
+            respondEmpty(output, 200)
+        } catch (e: Exception) {
+            Log.w(TAG, "upload failed: ${file.fileName}", e)
+            runCatching { respondEmpty(output, 500) }
+        } finally {
+            runCatching { target.close() }
+            delegate.onUploadFinished(sessionId, fileId, success)
+            if (success) {
+                var ended = false
+                sessionLock.withLock {
+                    if (active?.id == sessionId) {
+                        active?.remaining?.remove(fileId)
+                        if (active?.remaining?.isEmpty() == true) {
+                            active = null
+                            ended = true
+                        }
+                    }
+                }
+                if (ended) delegate.onSessionEnd(sessionId)
+            }
+        }
+    }
+
+    private suspend fun handleCancel(output: OutputStream, query: Map<String, String>) {
+        val sessionId = query["sessionId"]
+        if (sessionId == null) {
+            respondEmpty(output, 400)
+            return
+        }
+        var cancelledJob: Job? = null
+        var ended = false
+        sessionLock.withLock {
+            if (pendingSessionId == sessionId) {
+                pendingSessionId = null
+                cancelledJob = pendingJob
+                pendingJob = null
+            } else if (active?.id == sessionId) {
+                active?.cancelled = true
+                active = null
+                ended = true
+            }
+        }
+        cancelledJob?.cancel()
+        if (ended) {
+            delegate.onSessionEnd(sessionId)
+        } else {
+            sessionLock.withLock {
+                if (active == null && pendingSessionId == null) {
+                    // Not ours: likely an outgoing transfer cancelled by the peer.
+                    delegate.onCancelReceived(sessionId)
+                }
+            }
+        }
+        respondEmpty(output, 200)
+    }
+
+    private suspend fun clearPending(sessionId: String, job: Job?) {
+        sessionLock.withLock {
+            if (pendingSessionId == sessionId) {
+                pendingSessionId = null
+                pendingJob = null
+            }
+        }
+    }
+
+    /** Aborts an active incoming session (called from the UI). */
+    fun cancelSession(sessionId: String) {
+        scope.launch {
+            var ended = false
+            sessionLock.withLock {
+                if (active?.id == sessionId) {
+                    active?.cancelled = true
+                    active = null
+                    ended = true
+                }
+            }
+            if (ended) delegate.onSessionEnd(sessionId)
+        }
+    }
+
+    override fun close() {
+        isRunning = false
+        runCatching { serverSocket?.close() }
+        serverSocket = null
+        port = 0
+        scope.cancel()
+    }
+
+    private fun copyBody(
+        input: InputStream,
+        target: OutputStream,
+        digest: MessageDigest,
+        onProgress: (Long) -> Unit,
+    ) {
+        val buffer = ByteArray(BUFFER_SIZE)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (read == 0) continue
+            digest.update(buffer, 0, read)
+            target.write(buffer, 0, read)
+            total += read
+            onProgress(total)
+        }
+        target.flush()
+    }
+
+    private fun respondJson(output: OutputStream, status: Int, json: String) {
+        val body = json.toByteArray()
+        writeResponse(output, status, "application/json", body)
+    }
+
+    private fun respondEmpty(output: OutputStream, status: Int) {
+        writeResponse(output, status, null, ByteArray(0))
+    }
+
+    private fun writeResponse(output: OutputStream, status: Int, contentType: String?, body: ByteArray) {
+        val header = buildString {
+            append("HTTP/1.1 ").append(status).append(' ').append(reason(status)).append("\r\n")
+            append("Content-Length: ").append(body.size).append("\r\n")
+            if (contentType != null) append("Content-Type: ").append(contentType).append("\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        output.write(header.toByteArray())
+        if (body.isNotEmpty()) output.write(body)
+        output.flush()
+    }
+
+    private fun reason(status: Int): String = when (status) {
+        200 -> "OK"
+        204 -> "No Content"
+        400 -> "Bad Request"
+        401 -> "Unauthorized"
+        403 -> "Forbidden"
+        404 -> "Not Found"
+        409 -> "Conflict"
+        429 -> "Too Many Requests"
+        500 -> "Internal Server Error"
+        else -> "Status"
+    }
+
+    private data class RequestHead(
+        val method: String,
+        val target: String,
+        val headers: Map<String, String>,
+    ) {
+        fun contentLength(): Long? = headers["content-length"]?.toLongOrNull()
+
+        val isChunked: Boolean
+            get() = headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true
+    }
+
+    private fun readHead(input: InputStream): RequestHead? {
+        var total = 0
+        fun line(): String? {
+            val sb = StringBuilder()
+            while (true) {
+                val b = input.read()
+                if (b < 0) return if (sb.isEmpty()) null else sb.toString()
+                total++
+                if (total > MAX_HEAD_BYTES) return null
+                if (b == '\n'.code) {
+                    if (sb.endsWith("\r")) sb.setLength(sb.length - 1)
+                    return sb.toString()
+                }
+                sb.append(b.toChar())
+            }
+        }
+        val requestLine = line() ?: return null
+        val parts = requestLine.split(' ')
+        if (parts.size < 3) return null
+        val headers = LinkedHashMap<String, String>()
+        while (true) {
+            val header = line() ?: break
+            if (header.isEmpty()) break
+            val idx = header.indexOf(':')
+            if (idx <= 0) continue
+            headers[header.substring(0, idx).trim().lowercase()] = header.substring(idx + 1).trim()
+        }
+        return RequestHead(parts[0].uppercase(), parts[1], headers)
+    }
+
+    private fun InputStream.readBody(head: RequestHead, readAll: (InputStream) -> ByteArray): ByteArray {
+        var stream: InputStream = this
+        val length = head.contentLength()
+        if (head.isChunked) stream = ChunkedInputStream(this)
+        else if (length != null) stream = FixedLengthInputStream(this, length)
+        return readAll(stream)
+    }
+
+    private fun InputStream.readBytesLimited(limit: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val read = read(buffer)
+            if (read < 0) break
+            out.write(buffer, 0, read)
+            if (out.size() > limit) throw IllegalStateException("Body too large")
+        }
+        return out.toByteArray()
+    }
+
+    private class FixedLengthInputStream(private val inner: InputStream, length: Long) : InputStream() {
+        private var remaining = length
+        override fun read(): Int {
+            if (remaining <= 0) return -1
+            val b = inner.read()
+            if (b >= 0) remaining--
+            return b
+        }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (remaining <= 0) return -1
+            val toRead = minOf(len.toLong(), remaining).toInt()
+            val read = inner.read(b, off, toRead)
+            if (read > 0) remaining -= read
+            return read
+        }
+    }
+
+    private class ChunkedInputStream(private val inner: InputStream) : InputStream() {
+        private var remaining = 0L
+        private var done = false
+
+        private fun ensureChunk(): Boolean {
+            if (done) return false
+            if (remaining > 0) return true
+            // Consume CRLF left after the previous chunk.
+            var b = inner.read()
+            if (b == '\r'.code) b = inner.read()
+            if (b == '\n'.code) b = inner.read()
+            if (b < 0) { done = true; return false }
+            val size = StringBuilder()
+            while (b != '\r'.code && b != '\n'.code && b >= 0) {
+                if (b != ';'.code) size.append(b.toChar()) else {
+                    // Skip chunk extension.
+                    while (b != '\n'.code && b >= 0) b = inner.read()
+                    break
+                }
+                b = inner.read()
+            }
+            if (b == '\r'.code) inner.read()
+            val parsed = size.toString().trim().toLongOrNull(16) ?: 0L
+            if (parsed == 0L) {
+                // Trailer headers until an empty line.
+                while (true) {
+                    val line = StringBuilder()
+                    var c = inner.read()
+                    while (c >= 0 && c != '\n'.code) { if (c != '\r'.code) line.append(c.toChar()); c = inner.read() }
+                    if (line.isEmpty()) break
+                }
+                done = true
+                return false
+            }
+            remaining = parsed
+            return true
+        }
+
+        override fun read(): Int {
+            if (!ensureChunk()) return -1
+            val b = inner.read()
+            if (b >= 0) remaining--
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (!ensureChunk()) return -1
+            val toRead = minOf(len.toLong(), remaining).toInt()
+            val read = inner.read(b, off, toRead)
+            if (read > 0) remaining -= read
+            return read
+        }
+    }
+
+    companion object {
+        private const val TAG = "LocalSendServer"
+        private const val PREFIX = "/api/localsend/v2/"
+        private val INFO_PATHS = setOf(PREFIX + "info", "/api/localsend/v1/info")
+        private const val MAX_CONNECTIONS = 16
+        private const val MAX_HEAD_BYTES = 64 * 1024
+        private const val MAX_JSON_BODY = 2 * 1024 * 1024
+        private const val SOCKET_TIMEOUT_MS = 120_000
+        private const val DECISION_TIMEOUT_MS = 120_000L
+        private const val BUFFER_SIZE = 64 * 1024
+    }
+}
+
+private class UploadSession(
+    val id: String,
+    val senderIp: String,
+    val files: Map<String, FileDto>,
+    val tokens: Map<String, String>,
+    val remaining: MutableSet<String>,
+    @Volatile var cancelled: Boolean = false,
+)
+
+private fun Uri.queryParameterMap(): Map<String, String> {
+    val names = runCatching { queryParameterNames }.getOrNull() ?: return emptyMap()
+    return names.mapNotNull { name -> getQueryParameter(name)?.let { name to it } }.toMap()
+}

@@ -1,0 +1,86 @@
+package dev.ultrasend.core
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+const val PROTOCOL_VERSION = "2.2"
+const val DEFAULT_PORT = 53317
+const val MULTICAST_GROUP = "224.0.0.167"
+
+val LsJson: Json = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+    explicitNulls = false
+    isLenient = true
+}
+
+@Serializable
+data class RegisterDto(
+    val alias: String,
+    val version: String = PROTOCOL_VERSION,
+    val deviceModel: String? = null,
+    val deviceType: String? = null,
+    val fingerprint: String,
+    val port: Int,
+    val protocol: String = "https",
+    val download: Boolean = false,
+)
+
+@Serializable
+data class FileDto(
+    val id: String,
+    val fileName: String,
+    val size: Long,
+    val fileType: String = "application/octet-stream",
+    val sha256: String? = null,
+    val preview: String? = null,
+    val metadata: Map<String, String>? = null,
+)
+
+@Serializable
+data class PrepareUploadRequestDto(
+    val info: RegisterDto,
+    val files: Map<String, FileDto>,
+)
+
+@Serializable
+data class PrepareUploadResponseDto(
+    val sessionId: String,
+    val files: Map<String, String>,
+)
+
+@Serializable
+data class MulticastMessageDto(
+    val alias: String,
+    val version: String = PROTOCOL_VERSION,
+    val deviceModel: String? = null,
+    val deviceType: String? = null,
+    val fingerprint: String,
+    val port: Int,
+    val protocol: String = "https",
+    val download: Boolean = false,
+)
+
+@Serializable
+data class IncomingFileRequest(
+    val sessionId: String,
+    val sender: RegisterDto,
+    val senderIp: String,
+    val senderFingerprint: String?,
+    val files: Map<String, FileDto>,
+)
+
+/** A device seen on the network and reachable over HTTP(S). */
+data class PeerDevice(
+    val fingerprint: String,
+    val alias: String,
+    val deviceModel: String?,
+    val deviceType: String,
+    val host: String,
+    val port: Int,
+    val protocol: String,
+    val lastSeen: Long = System.currentTimeMillis(),
+) {
+    val isHttps: Boolean get() = protocol.equals("https", ignoreCase = true)
+    val displayModel: String get() = deviceModel?.takeIf { it.isNotBlank() } ?: "Unknown device"
+}
