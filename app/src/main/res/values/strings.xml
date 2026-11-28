@@ -212,4 +212,14 @@
     <string name="settings_pin_session_note">Valid for one transfer only and never saved to disk.</string>
 
     <string name="web_receive_start">Start receiving</string>
+
+    <string name="settings_language">Language</string>
+    <string name="language_system">System default</string>
+
+    <string name="action_favorite">Add to favorites</string>
+    <string name="action_unfavorite">Remove from favorites</string>
+
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_oled">OLED black</string>
+    <string name="settings_oled_desc">Use pure #000000 surfaces in dark mode</string>
 </resources>

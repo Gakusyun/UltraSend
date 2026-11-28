@@ -49,13 +49,18 @@ import com.chikika.ultrasend.WebReceiveState
 internal fun WebReceiveCard(active: Boolean, onClick: () -> Unit) {
     val container by androidx.compose.animation.animateColorAsState(
         targetValue = if (active) {
-            MaterialTheme.colorScheme.tertiaryContainer
-        } else {
             MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
         },
         animationSpec = tween(280),
         label = "receiveCardColor",
     )
+    val content = if (active) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
@@ -64,14 +69,18 @@ internal fun WebReceiveCard(active: Boolean, onClick: () -> Unit) {
     ) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(
-                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.12f),
+                color = if (active) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    content.copy(alpha = 0.12f)
+                },
                 shape = CircleShape,
                 modifier = Modifier.size(38.dp),
             ) {
                 Icon(
                     Icons.Rounded.Download,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    tint = if (active) MaterialTheme.colorScheme.onPrimary else content,
                     modifier = Modifier.padding(9.dp),
                 )
             }
@@ -81,11 +90,12 @@ internal fun WebReceiveCard(active: Boolean, onClick: () -> Unit) {
                     stringResource(if (active) R.string.web_receive_banner else R.string.web_receive_entry),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    color = content,
                 )
                 Text(
                     stringResource(if (active) R.string.web_receive_banner_desc else R.string.web_receive_entry_desc),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
+                    color = content.copy(alpha = 0.78f),
                 )
             }
         }

@@ -27,6 +27,12 @@ class SettingsRepository(context: Context) {
     private val _autoAcceptBrowser = MutableStateFlow(prefs.getBoolean(KEY_AUTO_ACCEPT_BROWSER, true))
     val autoAcceptBrowser: StateFlow<Boolean> = _autoAcceptBrowser.asStateFlow()
 
+    private val _language = MutableStateFlow(prefs.getString(KEY_LANGUAGE, "").orEmpty())
+    val language: StateFlow<String> = _language.asStateFlow()
+
+    private val _oled = MutableStateFlow(prefs.getBoolean(KEY_OLED, false))
+    val oled: StateFlow<Boolean> = _oled.asStateFlow()
+
     init {
         // Drop any PIN persisted by older builds.
         if (prefs.contains(KEY_PIN)) prefs.edit().remove(KEY_PIN).apply()
@@ -46,6 +52,16 @@ class SettingsRepository(context: Context) {
     fun setAutoAcceptBrowser(value: Boolean) {
         prefs.edit().putBoolean(KEY_AUTO_ACCEPT_BROWSER, value).apply()
         _autoAcceptBrowser.value = value
+    }
+
+    fun setOled(value: Boolean) {
+        prefs.edit().putBoolean(KEY_OLED, value).apply()
+        _oled.value = value
+    }
+
+    fun setLanguage(tag: String) {
+        prefs.edit().putString(KEY_LANGUAGE, tag).apply()
+        _language.value = tag
     }
 
     fun enablePin() {
@@ -73,5 +89,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_QUICK_SAVE = "quick_save"
         private const val KEY_PIN = "pin"
         private const val KEY_AUTO_ACCEPT_BROWSER = "auto_accept_browser"
+        private const val KEY_LANGUAGE = "language"
+        private const val KEY_OLED = "oled"
     }
 }

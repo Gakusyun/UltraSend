@@ -718,8 +718,8 @@ class TransferManager(
 
     companion object {
         private const val TAG = "TransferManager"
-        private const val PROGRESS_INTERVAL_MS = 100L
-        private const val PROGRESS_STEP = 128L * 1024
+        private const val PROGRESS_INTERVAL_MS = 200L
+        private const val PROGRESS_STEP = 512L * 1024
         private const val MAX_PIN_ATTEMPTS = 3
     }
 }

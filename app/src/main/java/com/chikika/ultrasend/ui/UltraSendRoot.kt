@@ -14,10 +14,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
@@ -60,6 +63,8 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.AlertDialog
@@ -80,6 +85,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -147,11 +153,12 @@ fun UltraSendRoot() {
     val context = LocalContext.current
     val container = remember { UltraSendApp.container(context) }
     val peers by container.peers.collectAsStateWithLifecycle()
-    val transfers by container.transfers.transfers.collectAsStateWithLifecycle()
     val incoming by container.transfers.incoming.collectAsStateWithLifecycle()
     val pinPrompt by container.transfers.pinPrompt.collectAsStateWithLifecycle()
     val serverState by container.serverState.collectAsStateWithLifecycle()
     val alias by container.settings.alias.collectAsStateWithLifecycle()
+    val language by container.settings.language.collectAsStateWithLifecycle()
+    val oled by container.settings.oled.collectAsStateWithLifecycle()
     val pin by container.settings.pin.collectAsStateWithLifecycle()
     val quickSave by container.settings.quickSave.collectAsStateWithLifecycle()
     val webShare by container.webShare.collectAsStateWithLifecycle()
@@ -160,6 +167,7 @@ fun UltraSendRoot() {
     val browserUploadPending by container.browserUploadPending.collectAsStateWithLifecycle()
     val autoAcceptBrowser by container.settings.autoAcceptBrowser.collectAsStateWithLifecycle()
     val history by container.history.entries.collectAsStateWithLifecycle()
+    val favorites by container.favorites.favorites.collectAsStateWithLifecycle()
     val sharedUris by container.pendingShare.collectAsStateWithLifecycle()
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -235,8 +243,8 @@ fun UltraSendRoot() {
         targetState = screen,
         transitionSpec = {
             (
-                fadeIn(animationSpec = tween(240, delayMillis = 40)) +
-                    scaleIn(initialScale = 0.94f, animationSpec = tween(240))
+                fadeIn(animationSpec = tween(220, delayMillis = 30)) +
+                    slideInVertically(animationSpec = tween(220)) { it / 28 }
                 ) togetherWith fadeOut(animationSpec = tween(120))
         },
         label = "screen",
@@ -251,8 +259,15 @@ fun UltraSendRoot() {
                     fingerprint = container.identity.fingerprint,
                     port = serverState.port,
                     serverRunning = serverState.running,
+                    language = language,
+                    oled = oled,
                     onBack = { showSettings = false },
                     onAliasChange = container.settings::setAlias,
+                    onLanguageChange = { tag ->
+                        container.settings.setLanguage(tag)
+                        (context as? android.app.Activity)?.recreate()
+                    },
+                    onOledChange = container.settings::setOled,
                     onTogglePin = { enabled ->
                         if (enabled) container.settings.enablePin() else container.settings.disablePin()
                     },
@@ -283,7 +298,7 @@ fun UltraSendRoot() {
             Screen.Home -> HomeScreen(
                 alias = alias,
                 peers = peers,
-                transfers = transfers,
+                transfers = container.transfers.transfers,
                 serverState = serverState,
                 webShare = webShare,
                 onOpenSettings = { showSettings = true },
@@ -312,6 +327,8 @@ fun UltraSendRoot() {
                 onReceiveViaLink = { showWebReceive = true },
                 webReceiveActive = webReceive != null,
                 onOpenHistory = { showHistory = true },
+                favorites = favorites,
+                onToggleFavorite = { container.favorites.toggle(it.fingerprint) },
                 snackbarHostState = snackbarHostState,
             )
         }
@@ -377,6 +394,8 @@ fun UltraSendRoot() {
             PeerSheet(
                 peers = peers,
                 hasFiles = pendingUris.isNotEmpty(),
+                favorites = favorites,
+                onToggleFavorite = { container.favorites.toggle(it.fingerprint) },
                 onPeer = { peer ->
                     showPeerSheet = false
                     sendTo(peer, pendingUris)
@@ -430,14 +449,12 @@ fun UltraSendRoot() {
         )
     }
 
-    val selected = transfers.firstOrNull { it.id == selectedTransferId }
-    if (selected != null) {
-        TransferDetailDialog(
-            transfer = selected,
-            onDismiss = { selectedTransferId = null },
-            onCancel = { container.cancelTransfer(selected.id) },
-        )
-    }
+    TransferDetailHost(
+        transfers = container.transfers.transfers,
+        selectedId = selectedTransferId,
+        onDismiss = { selectedTransferId = null },
+        onCancel = container::cancelTransfer,
+    )
 
     if (showWebShare && webShare != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -477,10 +494,7 @@ fun UltraSendRoot() {
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText("UltraSend", url))
                     scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.snack_link_copied)) }
                 },
-                onStop = {
-                    container.stopWebReceive()
-                    showWebReceive = false
-                },
+                onStop = { container.stopWebReceive() },
             )
         }
     }
@@ -517,7 +531,7 @@ fun UltraSendRoot() {
 private fun HomeScreen(
     alias: String,
     peers: List<PeerDevice>,
-    transfers: List<TransferSession>,
+    transfers: kotlinx.coroutines.flow.StateFlow<List<TransferSession>>,
     serverState: ServerState,
     webShare: WebShareState?,
     onOpenSettings: () -> Unit,
@@ -532,6 +546,8 @@ private fun HomeScreen(
     onReceiveViaLink: () -> Unit,
     webReceiveActive: Boolean,
     onOpenHistory: () -> Unit,
+    favorites: Set<String>,
+    onToggleFavorite: (PeerDevice) -> Unit,
     snackbarHostState: SnackbarHostState,
 ) {
     Scaffold(
@@ -619,27 +635,26 @@ private fun HomeScreen(
             if (peers.isEmpty()) {
                 item { EmptyDevices() }
             } else {
-                items(peers, key = { it.fingerprint }) { peer ->
-                    DeviceRow(peer = peer, onClick = { onSendToPeer(peer) })
+                val sorted = peers.sortedWith(
+                    compareByDescending<PeerDevice> { it.fingerprint.uppercase() in favorites }
+                        .thenBy { it.alias.lowercase() }
+                )
+                items(sorted, key = { it.fingerprint }) { peer ->
+                    DeviceRow(
+                        peer = peer,
+                        favorite = peer.fingerprint.uppercase() in favorites,
+                        onToggleFavorite = { onToggleFavorite(peer) },
+                        onClick = { onSendToPeer(peer) },
+                    )
                 }
             }
 
-            if (transfers.isNotEmpty()) {
-                item {
-                    Spacer(Modifier.height(8.dp))
-                    SectionHeader(
-                        title = stringResource(R.string.section_transfers),
-                        count = transfers.size,
-                        onRefresh = null,
-                    )
-                }
-                items(transfers, key = { it.id }) { transfer ->
-                    TransferRow(
-                        transfer = transfer,
-                        onClick = { onShowTransfer(transfer.id) },
-                        onCancel = { onCancelTransfer(transfer.id) },
-                    )
-                }
+            item {
+                TransferSection(
+                    transfers = transfers,
+                    onShowTransfer = onShowTransfer,
+                    onCancelTransfer = onCancelTransfer,
+                )
             }
         }
     }
@@ -809,8 +824,59 @@ private fun EmptyDevices() {
     }
 }
 
+/**
+ * Owns the transfers flow so progress updates only recompose this section
+ * instead of the whole screen.
+ */
 @Composable
-private fun DeviceRow(peer: PeerDevice, onClick: () -> Unit) {
+private fun TransferSection(
+    transfers: kotlinx.coroutines.flow.StateFlow<List<TransferSession>>,
+    onShowTransfer: (String) -> Unit,
+    onCancelTransfer: (String) -> Unit,
+) {
+    val list by transfers.collectAsStateWithLifecycle()
+    if (list.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(8.dp))
+        SectionHeader(
+            title = stringResource(R.string.section_transfers),
+            count = list.size,
+            onRefresh = null,
+        )
+        list.forEach { transfer ->
+            TransferRow(
+                transfer = transfer,
+                onClick = { onShowTransfer(transfer.id) },
+                onCancel = { onCancelTransfer(transfer.id) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun TransferDetailHost(
+    transfers: kotlinx.coroutines.flow.StateFlow<List<TransferSession>>,
+    selectedId: String?,
+    onDismiss: () -> Unit,
+    onCancel: (String) -> Unit,
+) {
+    if (selectedId == null) return
+    val list by transfers.collectAsStateWithLifecycle()
+    val selected = list.firstOrNull { it.id == selectedId } ?: return
+    TransferDetailDialog(
+        transfer = selected,
+        onDismiss = onDismiss,
+        onCancel = { onCancel(selected.id) },
+    )
+}
+
+@Composable
+private fun DeviceRow(
+    peer: PeerDevice,
+    favorite: Boolean,
+    onToggleFavorite: () -> Unit,
+    onClick: () -> Unit,
+) {
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.large,
@@ -833,6 +899,16 @@ private fun DeviceRow(peer: PeerDevice, onClick: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onToggleFavorite) {
+                Icon(
+                    if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    contentDescription = stringResource(
+                        if (favorite) R.string.action_unfavorite else R.string.action_favorite
+                    ),
+                    tint = if (favorite) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Icon(
@@ -1127,6 +1203,8 @@ private fun TransferFileRow(file: TransferFile, onOpen: (() -> Unit)?) {
 private fun PeerSheet(
     peers: List<PeerDevice>,
     hasFiles: Boolean,
+    favorites: Set<String>,
+    onToggleFavorite: (PeerDevice) -> Unit,
     onPeer: (PeerDevice) -> Unit,
     onBrowserShare: () -> Unit,
 ) {
@@ -1145,7 +1223,9 @@ private fun PeerSheet(
                 modifier = Modifier.padding(vertical = 12.dp),
             )
         }
-        peers.forEach { peer ->
+        peers.sortedWith(
+            compareByDescending<PeerDevice> { it.fingerprint.uppercase() in favorites }.thenBy { it.alias.lowercase() }
+        ).forEach { peer ->
             Surface(
                 onClick = { if (hasFiles) onPeer(peer) },
                 shape = MaterialTheme.shapes.large,
@@ -1163,6 +1243,17 @@ private fun PeerSheet(
                             peer.deviceModel ?: stringResource(R.string.unknown_device),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { onToggleFavorite(peer) }) {
+                        Icon(
+                            if (peer.fingerprint.uppercase() in favorites) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                            contentDescription = null,
+                            tint = if (peer.fingerprint.uppercase() in favorites) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
                     Icon(Icons.Rounded.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -1330,13 +1421,18 @@ private fun SettingsScreen(
     fingerprint: String,
     port: Int,
     serverRunning: Boolean,
+    language: String,
+    oled: Boolean,
     onBack: () -> Unit,
     onAliasChange: (String) -> Unit,
+    onLanguageChange: (String) -> Unit,
+    onOledChange: (Boolean) -> Unit,
     onTogglePin: (Boolean) -> Unit,
     onQuickSaveChange: (Boolean) -> Unit,
     onToggleService: (Boolean) -> Unit,
 ) {
     var aliasDraft by rememberSaveable(alias) { mutableStateOf(alias) }
+    var showLanguages by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
 
@@ -1361,6 +1457,56 @@ private fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        stringResource(R.string.settings_appearance),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_oled), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(R.string.settings_oled_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = oled, onCheckedChange = onOledChange)
+                    }
+                }
+            }
+
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        stringResource(R.string.settings_language),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Surface(
+                        onClick = { showLanguages = true },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                languageLabel(language, context),
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -1482,6 +1628,51 @@ private fun SettingsScreen(
                     )
                 }
             }
+            if (showLanguages) {
+                val options = listOf(
+                    "" to context.getString(R.string.language_system),
+                    "en" to "English",
+                    "zh-CN" to "简体中文",
+                    "zh-TW" to "繁體中文",
+                    "ja" to "日本語",
+                )
+                AlertDialog(
+                    onDismissRequest = { showLanguages = false },
+                    title = { Text(stringResource(R.string.settings_language)) },
+                    text = {
+                        Column {
+                            options.forEach { (tag, label) ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(MaterialTheme.shapes.medium)
+                                        .clickable {
+                                            showLanguages = false
+                                            onLanguageChange(tag)
+                                        }
+                                        .padding(vertical = 10.dp, horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    RadioButton(
+                                        selected = language == tag,
+                                        onClick = {
+                                            showLanguages = false
+                                            onLanguageChange(tag)
+                                        },
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(label, style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showLanguages = false }) {
+                            Text(stringResource(R.string.action_close))
+                        }
+                    },
+                )
+            }
         }
     }
 }
@@ -1543,6 +1734,15 @@ private fun openSavedFile(context: Context, file: TransferFile) {
     }.onFailure {
         Toast.makeText(context, R.string.no_app_for_file, Toast.LENGTH_SHORT).show()
     }
+}
+
+internal fun languageLabel(tag: String, context: Context): String = when (tag) {
+    "" -> context.getString(R.string.language_system)
+    "en" -> "English"
+    "zh-CN" -> "简体中文"
+    "zh-TW" -> "繁體中文"
+    "ja" -> "日本語"
+    else -> tag
 }
 
 internal fun formatBytes(bytes: Long): String {

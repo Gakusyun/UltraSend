@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">UltraSend</string>
+
+    <string name="status_online">線上 · 連接埠 %1$d</string>
+    <string name="status_offline">服務未執行</string>
+    <string name="status_ready">就緒，可被發現</string>
+    <string name="action_refresh">重新整理</string>
+    <string name="action_settings">設定</string>
+    <string name="action_add_device">以 IP 新增</string>
+    <string name="action_send_files">傳送檔案</string>
+    <string name="action_send">傳送</string>
+    <string name="action_search">搜尋</string>
+    <string name="action_add">新增</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_close">關閉</string>
+    <string name="action_accept">接受</string>
+    <string name="action_decline">拒絕</string>
+    <string name="action_open">開啟</string>
+    <string name="action_cancel_transfer">取消傳輸</string>
+    <string name="action_copy_link">複製連結</string>
+    <string name="action_stop_share">停止分享</string>
+    <string name="action_save_name">儲存名稱</string>
+    <string name="action_copy_fingerprint">複製指紋</string>
+    <string name="action_delete">刪除</string>
+    <string name="action_favorite">加入收藏</string>
+    <string name="action_unfavorite">取消收藏</string>
+
+    <string name="snack_sending_to">正在傳送到 %1$s</string>
+    <string name="snack_searching">正在搜尋附近裝置…</string>
+    <string name="snack_device_added">已新增裝置</string>
+    <string name="snack_connect_failed">無法連線到該裝置</string>
+    <string name="snack_link_copied">已複製連結</string>
+    <string name="snack_web_share_failed">無法啟動連結分享</string>
+    <string name="snack_nothing_to_send">沒有可傳送的檔案</string>
+
+    <string name="send_to_title">傳送到</string>
+    <string name="add_device_title">以 IP 新增裝置</string>
+    <string name="add_device_hint">IP 位址與連接埠（預設 53317）</string>
+    <string name="field_ip">IP 位址</string>
+    <string name="field_port">連接埠</string>
+
+    <string name="section_devices">附近裝置</string>
+    <string name="section_transfers">傳輸</string>
+    <string name="empty_devices_title">正在搜尋附近裝置</string>
+    <string name="empty_devices_hint">請確認雙方在同一個 Wi-Fi，且對方已開啟 LocalSend</string>
+    <string name="unknown_device">未知裝置</string>
+
+    <string name="transfer_to">傳送到 %1$s</string>
+    <string name="transfer_from">來自 %1$s</string>
+    <string name="transfer_preparing">連線中…</string>
+    <string name="transfer_waiting">等待對方確認…</string>
+    <string name="transfer_waiting_pin">等待 PIN…</string>
+    <string name="transfer_active">傳輸中 · %1$s / %2$s</string>
+    <string name="transfer_completed">已完成 · %1$s</string>
+    <string name="transfer_declined">已拒絕</string>
+    <string name="transfer_cancelled">已取消</string>
+    <string name="transfer_failed">傳輸失敗</string>
+
+    <string name="error_declined">對方拒絕了</string>
+    <string name="error_busy">對方正在忙碌</string>
+    <string name="error_pin">需要 PIN</string>
+    <string name="error_no_response">沒有回應</string>
+    <string name="error_no_files">未選擇檔案</string>
+    <string name="error_connection">無法連線</string>
+    <string name="error_transfer_failed">傳輸失敗</string>
+    <string name="error_cancelled_by_peer">對方取消了</string>
+    <string name="error_integrity">檔案驗證失敗</string>
+    <string name="error_unknown">發生問題</string>
+
+    <string name="incoming_title">接收檔案</string>
+    <string name="incoming_from">來自 %1$s</string>
+    <string name="pin_title">輸入 PIN</string>
+    <string name="pin_message">%1$s 需要 PIN 才能接收檔案。</string>
+    <string name="pin_hint">6 位數 PIN</string>
+    <string name="pin_send">送出</string>
+
+    <string name="settings_title">設定</string>
+    <string name="settings_device">裝置資訊</string>
+    <string name="settings_device_name">裝置名稱</string>
+    <string name="settings_version">%1$s · v%2$s</string>
+    <string name="settings_fingerprint">憑證指紋</string>
+    <string name="settings_pin_title">接收 PIN</string>
+    <string name="settings_pin_desc">為下一次接收產生一次性 PIN，傳送方必須輸入才能傳送。</string>
+    <string name="settings_pin_session_note">僅限一次傳輸，不會寫入任何儲存空間。</string>
+    <string name="settings_receive">接收</string>
+    <string name="settings_auto_save">自動儲存</string>
+    <string name="settings_auto_save_desc">檔案儲存到 下載/UltraSend</string>
+    <string name="settings_protocol">連接埠 %1$d · 協定 2.2 · 雙向 TLS</string>
+    <string name="settings_back">返回</string>
+    <string name="settings_service">接收服務</string>
+    <string name="settings_service_desc">在區域網路中監聽並接收檔案</string>
+    <string name="settings_language">語言</string>
+    <string name="language_system">跟隨系統</string>
+
+    <string name="file_chooser_title">開啟方式</string>
+    <string name="no_app_for_file">沒有可開啟此檔案的應用程式</string>
+
+    <string name="web_share_title">透過連結傳送</string>
+    <string name="web_share_desc">免安裝，對方用瀏覽器開啟下列網址即可下載。</string>
+    <string name="web_share_copy">複製連結</string>
+    <string name="web_share_stop">停止分享</string>
+    <string name="web_share_banner">連結傳送中</string>
+    <string name="web_share_banner_desc">點按查看連結</string>
+    <string name="web_share_entry">透過連結傳送</string>
+    <string name="web_share_entry_desc">對方用瀏覽器即可下載，免安裝</string>
+    <string name="web_share_ready">連結分享已就緒</string>
+    <string name="web_share_no_wifi">未連線 Wi-Fi，連結可能無法開啟。</string>
+    <string name="web_share_host">用瀏覽器開啟此網址</string>
+    <string name="web_share_code_label">配對碼</string>
+    <string name="web_share_scan">掃描開啟</string>
+
+    <string name="web_receive_entry">透過連結接收</string>
+    <string name="web_receive_entry_desc">對方開啟連結即可傳檔案到本機</string>
+    <string name="web_receive_title">透過連結接收</string>
+    <string name="web_receive_start">開始接收</string>
+    <string name="web_receive_stop">停止接收</string>
+    <string name="web_receive_auto_accept">自動接受</string>
+    <string name="web_receive_auto_accept_desc">瀏覽器上傳不需確認直接儲存</string>
+    <string name="web_receive_pin_note">需要 PIN</string>
+    <string name="web_receive_no_pin">同一個 Wi-Fi 內任何人都可以傳送</string>
+    <string name="web_receive_banner">連結接收中</string>
+    <string name="web_receive_banner_desc">點按查看連結</string>
+    <string name="web_receive_approval_title">瀏覽器上傳</string>
+
+    <string name="history_title">傳輸紀錄</string>
+    <string name="history_empty">還沒有傳輸紀錄</string>
+    <string name="history_clear">清除紀錄</string>
+    <string name="history_today">今天</string>
+    <string name="history_yesterday">昨天</string>
+    <string name="history_status_completed">已完成</string>
+
+    <string name="notif_channel_incoming">接收檔案</string>
+    <string name="notif_incoming_title">接收檔案</string>
+    <string name="notif_incoming_text">來自 %1$s</string>
+    <string name="notif_action_accept">接受</string>
+    <string name="notif_action_decline">拒絕</string>
+    <string name="notif_channel_transfers">傳輸進度</string>
+    <string name="notif_transfer_sending">正在傳送檔案</string>
+    <string name="notif_transfer_receiving">正在接收檔案</string>
+    <string name="notif_transfer_mixed">正在傳輸檔案</string>
+    <string name="notif_transfer_progress">%1$s / %2$s · %3$d%%</string>
+
+    <string name="service_channel_name">檔案接收服務</string>
+    <string name="service_channel_desc">讓 UltraSend 保持可被發現並接收檔案</string>
+    <string name="service_notification_running">連接埠 %1$d · 等待接收</string>
+    <string name="service_notification_starting">啟動中…</string>
+    <string name="service_notification_error">服務錯誤：%1$s</string>
+    <string name="service_stop">停止接收</string>
+    <string name="browser_peer">瀏覽器</string>
+
+    <string name="settings_appearance">外觀</string>
+    <string name="settings_oled">OLED 純黑</string>
+    <string name="settings_oled_desc">深色模式下把背景換成純黑 #000000</string>
+</resources>

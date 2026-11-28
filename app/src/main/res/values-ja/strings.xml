@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">UltraSend</string>
+
+    <string name="status_online">オンライン · ポート %1$d</string>
+    <string name="status_offline">サービス停止中</string>
+    <string name="status_ready">待機中・検出可能</string>
+    <string name="action_refresh">更新</string>
+    <string name="action_settings">設定</string>
+    <string name="action_add_device">IP で追加</string>
+    <string name="action_send_files">ファイルを送信</string>
+    <string name="action_send">送信</string>
+    <string name="action_search">検索</string>
+    <string name="action_add">追加</string>
+    <string name="action_cancel">キャンセル</string>
+    <string name="action_close">閉じる</string>
+    <string name="action_accept">受け入れる</string>
+    <string name="action_decline">拒否</string>
+    <string name="action_open">開く</string>
+    <string name="action_cancel_transfer">転送を中止</string>
+    <string name="action_copy_link">リンクをコピー</string>
+    <string name="action_stop_share">共有を停止</string>
+    <string name="action_save_name">名前を保存</string>
+    <string name="action_copy_fingerprint">指紋をコピー</string>
+    <string name="action_delete">削除</string>
+    <string name="action_favorite">お気に入りに追加</string>
+    <string name="action_unfavorite">お気に入りから削除</string>
+
+    <string name="snack_sending_to">%1$s に送信中</string>
+    <string name="snack_searching">近くの端末を検索中…</string>
+    <string name="snack_device_added">端末を追加しました</string>
+    <string name="snack_connect_failed">端末に接続できませんでした</string>
+    <string name="snack_link_copied">リンクをコピーしました</string>
+    <string name="snack_web_share_failed">リンク共有を開始できませんでした</string>
+    <string name="snack_nothing_to_send">送信するファイルがありません</string>
+
+    <string name="send_to_title">送信先</string>
+    <string name="add_device_title">IP で端末を追加</string>
+    <string name="add_device_hint">IP アドレスとポート（既定 53317）</string>
+    <string name="field_ip">IP アドレス</string>
+    <string name="field_port">ポート</string>
+
+    <string name="section_devices">近くの端末</string>
+    <string name="section_transfers">転送</string>
+    <string name="empty_devices_title">近くの端末を検索しています</string>
+    <string name="empty_devices_hint">同じ Wi-Fi に接続し、相手側で LocalSend を開いてください</string>
+    <string name="unknown_device">不明な端末</string>
+
+    <string name="transfer_to">%1$s へ</string>
+    <string name="transfer_from">%1$s から</string>
+    <string name="transfer_preparing">接続中…</string>
+    <string name="transfer_waiting">確認待ち…</string>
+    <string name="transfer_waiting_pin">PIN 待ち…</string>
+    <string name="transfer_active">転送中 · %1$s / %2$s</string>
+    <string name="transfer_completed">完了 · %1$s</string>
+    <string name="transfer_declined">拒否されました</string>
+    <string name="transfer_cancelled">中止しました</string>
+    <string name="transfer_failed">転送に失敗しました</string>
+
+    <string name="error_declined">相手が拒否しました</string>
+    <string name="error_busy">相手は他の転送中です</string>
+    <string name="error_pin">PIN が必要です</string>
+    <string name="error_no_response">応答がありません</string>
+    <string name="error_no_files">ファイルが選択されていません</string>
+    <string name="error_connection">接続できません</string>
+    <string name="error_transfer_failed">転送に失敗しました</string>
+    <string name="error_cancelled_by_peer">相手が中止しました</string>
+    <string name="error_integrity">ファイル検証に失敗しました</string>
+    <string name="error_unknown">問題が発生しました</string>
+
+    <string name="incoming_title">ファイルを受信</string>
+    <string name="incoming_from">%1$s から</string>
+    <string name="pin_title">PIN を入力</string>
+    <string name="pin_message">%1$s は受信に PIN を要求しています。</string>
+    <string name="pin_hint">6 桁の PIN</string>
+    <string name="pin_send">送信</string>
+
+    <string name="settings_title">設定</string>
+    <string name="settings_device">端末情報</string>
+    <string name="settings_device_name">端末名</string>
+    <string name="settings_version">%1$s · v%2$s</string>
+    <string name="settings_fingerprint">証明書の指紋</string>
+    <string name="settings_pin_title">受信 PIN</string>
+    <string name="settings_pin_desc">次の受信のための使い捨て PIN を発行します。送信者は入力が必要です。</string>
+    <string name="settings_pin_session_note">1 回の転送のみ有効で、ディスクには保存されません。</string>
+    <string name="settings_receive">受信</string>
+    <string name="settings_auto_save">自動保存</string>
+    <string name="settings_auto_save_desc">Download/UltraSend に保存</string>
+    <string name="settings_protocol">ポート %1$d · プロトコル 2.2 · 相互 TLS</string>
+    <string name="settings_back">戻る</string>
+    <string name="settings_service">受信サービス</string>
+    <string name="settings_service_desc">ネットワークで待ち受け、ファイルを受信します</string>
+    <string name="settings_language">言語</string>
+    <string name="language_system">システム設定</string>
+
+    <string name="file_chooser_title">開くアプリ</string>
+    <string name="no_app_for_file">このファイルを開けるアプリがありません</string>
+
+    <string name="web_share_title">リンクで送信</string>
+    <string name="web_share_desc">アプリ不要。相手がブラウザでこのアドレスを開いてダウンロードします。</string>
+    <string name="web_share_copy">リンクをコピー</string>
+    <string name="web_share_stop">共有を停止</string>
+    <string name="web_share_banner">リンク共有中</string>
+    <string name="web_share_banner_desc">タップしてリンクを表示</string>
+    <string name="web_share_entry">リンクで送信</string>
+    <string name="web_share_entry_desc">相手はブラウザだけでダウンロードできます</string>
+    <string name="web_share_ready">リンク共有の準備完了</string>
+    <string name="web_share_no_wifi">Wi-Fi 未接続のためリンクに到達できない可能性があります。</string>
+    <string name="web_share_host">ブラウザでこのアドレスを開く</string>
+    <string name="web_share_code_label">ペアリングコード</string>
+    <string name="web_share_scan">スキャンして開く</string>
+
+    <string name="web_receive_entry">リンクで受信</string>
+    <string name="web_receive_entry_desc">相手がリンクを開いてこの端末にファイルを送信します</string>
+    <string name="web_receive_title">リンクで受信</string>
+    <string name="web_receive_start">受信を開始</string>
+    <string name="web_receive_stop">受信を停止</string>
+    <string name="web_receive_auto_accept">自動で受け入れる</string>
+    <string name="web_receive_auto_accept_desc">ブラウザからのアップロードを確認なしで保存</string>
+    <string name="web_receive_pin_note">PIN が必要</string>
+    <string name="web_receive_no_pin">同じ Wi-Fi 内の誰でも送信できます</string>
+    <string name="web_receive_banner">リンク受信中</string>
+    <string name="web_receive_banner_desc">タップしてリンクを表示</string>
+    <string name="web_receive_approval_title">ブラウザからのアップロード</string>
+
+    <string name="history_title">履歴</string>
+    <string name="history_empty">まだ転送はありません</string>
+    <string name="history_clear">履歴を消去</string>
+    <string name="history_today">今日</string>
+    <string name="history_yesterday">昨日</string>
+    <string name="history_status_completed">完了</string>
+
+    <string name="notif_channel_incoming">受信ファイル</string>
+    <string name="notif_incoming_title">ファイルを受信</string>
+    <string name="notif_incoming_text">%1$s から</string>
+    <string name="notif_action_accept">受け入れる</string>
+    <string name="notif_action_decline">拒否</string>
+    <string name="notif_channel_transfers">転送の進捗</string>
+    <string name="notif_transfer_sending">ファイルを送信中</string>
+    <string name="notif_transfer_receiving">ファイルを受信中</string>
+    <string name="notif_transfer_mixed">ファイルを転送中</string>
+    <string name="notif_transfer_progress">%1$s / %2$s · %3$d%%</string>
+
+    <string name="service_channel_name">ファイル受信サービス</string>
+    <string name="service_channel_desc">UltraSend を検出可能にし、受信を維持します</string>
+    <string name="service_notification_running">ポート %1$d · 受信待機中</string>
+    <string name="service_notification_starting">起動中…</string>
+    <string name="service_notification_error">サービスエラー: %1$s</string>
+    <string name="service_stop">受信を停止</string>
+    <string name="browser_peer">ブラウザ</string>
+
+    <string name="settings_appearance">外観</string>
+    <string name="settings_oled">OLED ブラック</string>
+    <string name="settings_oled_desc">ダークモードで背景を純黒 #000000 にします</string>
+</resources>

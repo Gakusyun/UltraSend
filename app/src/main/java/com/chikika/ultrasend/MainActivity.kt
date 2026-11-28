@@ -9,10 +9,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.chikika.ultrasend.ui.UltraSendRoot
 import com.chikika.ultrasend.ui.theme.UltraSendTheme
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: android.content.Context) {
+        super.attachBaseContext(AppLocale.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -26,7 +32,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleSharedIntent(intent)
 
         setContent {
-            UltraSendTheme {
+            val oled by UltraSendApp.container(this).settings.oled.collectAsStateWithLifecycle()
+            UltraSendTheme(oled = oled) {
                 UltraSendRoot()
             }
         }
