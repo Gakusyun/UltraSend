@@ -132,7 +132,13 @@ class TransferManager(
             _incoming.value = null
         }
         if (decision == null) {
-            updateSession(transferId) { it.copy(status = TransferStatus.DECLINED, error = "No response") }
+            val declined = responder.isCompleted
+            updateSession(transferId) {
+                it.copy(
+                    status = TransferStatus.DECLINED,
+                    error = if (declined) "Declined" else "Timed out",
+                )
+            }
             return null
         }
         if (decision.isEmpty()) {

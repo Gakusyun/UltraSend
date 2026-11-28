@@ -75,6 +75,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -601,6 +602,7 @@ private fun IncomingDialog(prompt: IncomingPrompt, onAccept: () -> Unit, onDecli
     val files = prompt.request.files.values.toList()
     AlertDialog(
         onDismissRequest = onDecline,
+        properties = DialogProperties(dismissOnClickOutside = false),
         icon = { Icon(Icons.Rounded.Download, contentDescription = null) },
         title = { Text("接收 ${files.size} 个文件") },
         text = {
