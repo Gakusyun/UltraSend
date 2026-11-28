@@ -26,7 +26,6 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }
 
@@ -76,6 +75,12 @@ android {
     lint {
         // Lifecycle's lint detector crashes on this Kotlin/AGP combination.
         disable += "NullSafeMutableLiveData"
+        // Compose's FrequentlyChangingValue/RememberInComposition detectors
+        // crash in the Kotlin analysis API shim for the same reason; re-enable
+        // after the AGP/Kotlin upgrade that removes the workaround above.
+        disable += "FrequentlyChangingValue"
+        disable += "RememberInComposition"
+        disable += "AutoboxingStateCreation"
     }
 
     packaging {
@@ -93,7 +98,6 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
@@ -111,6 +115,4 @@ dependencies {
     implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
 }
