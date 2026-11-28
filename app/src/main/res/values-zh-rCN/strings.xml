@@ -183,4 +183,16 @@
     <string name="web_receive_stop">停止接收</string>
     <string name="web_receive_banner">链接接收中</string>
     <string name="web_receive_banner_desc">点按查看链接</string>
+
+    <string name="history_title">传输历史</string>
+    <string name="history_empty">还没有传输记录</string>
+    <string name="history_clear">清空历史</string>
+    <string name="history_clear_confirm">要清除全部传输记录吗？已经保存的文件不会删除。</string>
+    <string name="history_today">今天</string>
+    <string name="history_yesterday">昨天</string>
+    <string name="history_status_completed">已完成</string>
+    <string name="action_delete">删除</string>
+    <plurals name="history_file_count">
+        <item quantity="other">%1$d 个文件</item>
+    </plurals>
 </resources>

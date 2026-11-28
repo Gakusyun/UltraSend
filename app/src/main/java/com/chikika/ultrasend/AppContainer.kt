@@ -13,6 +13,7 @@ import com.chikika.ultrasend.core.PeerDevice
 import com.chikika.ultrasend.core.RegisterDto
 import com.chikika.ultrasend.core.WebReceiveServer
 import com.chikika.ultrasend.core.WebShareServer
+import com.chikika.ultrasend.data.HistoryRepository
 import com.chikika.ultrasend.data.SettingsRepository
 import com.chikika.ultrasend.data.TransferDirection
 import com.chikika.ultrasend.data.TransferManager
@@ -63,6 +64,7 @@ class AppContainer(context: Context) {
 
     val identity: DeviceIdentity = IdentityStore.loadOrCreate(context.filesDir)
     val settings = SettingsRepository(context)
+    val history = HistoryRepository(context)
     val client = PeerClient(identity)
 
     private val _peers = MutableStateFlow<List<PeerDevice>>(emptyList())
@@ -96,6 +98,7 @@ class AppContainer(context: Context) {
     val transfers = TransferManager(
         context = context,
         settings = settings,
+        history = history,
         client = client,
         localInfo = ::localInfo,
         onPeer = ::onPeer,

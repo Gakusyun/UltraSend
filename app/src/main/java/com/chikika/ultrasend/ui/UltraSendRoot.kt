@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -149,6 +150,7 @@ fun UltraSendRoot() {
     val webReceive by container.webReceive.collectAsStateWithLifecycle()
     val browserUploadPending by container.browserUploadPending.collectAsStateWithLifecycle()
     val autoAcceptBrowser by container.settings.autoAcceptBrowser.collectAsStateWithLifecycle()
+    val history by container.history.entries.collectAsStateWithLifecycle()
     val sharedUris by container.pendingShare.collectAsStateWithLifecycle()
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -159,11 +161,22 @@ fun UltraSendRoot() {
     var showAddDialog by remember { mutableStateOf(false) }
     var showWebShare by remember { mutableStateOf(false) }
     var showWebReceive by rememberSaveable { mutableStateOf(false) }
+    var showHistory by rememberSaveable { mutableStateOf(false) }
     var pickMode by remember { mutableStateOf(PickMode.PEER) }
     var addHost by rememberSaveable { mutableStateOf("") }
     var addPort by rememberSaveable { mutableStateOf("53317") }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    fun openHistoryFile(file: com.chikika.ultrasend.data.HistoryFile) {
+        val uri = file.savedUri?.let(Uri::parse) ?: return
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, file.mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching { context.startActivity(intent) }
+            .onFailure { Toast.makeText(context, R.string.no_app_for_file, Toast.LENGTH_SHORT).show() }
+    }
 
     fun sendTo(peer: PeerDevice, uris: List<Uri>) {
         if (uris.isEmpty()) return
@@ -221,6 +234,14 @@ fun UltraSendRoot() {
             onPinChange = container.settings::setPin,
             onQuickSaveChange = container.settings::setQuickSave,
         )
+    } else if (showHistory) {
+        BackHandler { showHistory = false }
+        HistoryScreen(
+            entries = history,
+            onBack = { showHistory = false },
+            onClear = { container.history.clear() },
+            onOpenFile = ::openHistoryFile,
+        )
     } else {
         HomeScreen(
             alias = alias,
@@ -259,6 +280,7 @@ fun UltraSendRoot() {
                 }
             },
             webReceiveActive = webReceive != null,
+            onOpenHistory = { showHistory = true },
             snackbarHostState = snackbarHostState,
         )
     }
@@ -475,6 +497,7 @@ private fun HomeScreen(
     onShowWebShare: () -> Unit,
     onReceiveViaLink: () -> Unit,
     webReceiveActive: Boolean,
+    onOpenHistory: () -> Unit,
     snackbarHostState: SnackbarHostState,
 ) {
     Scaffold(
@@ -532,6 +555,7 @@ private fun HomeScreen(
                     serverState = serverState,
                     onAddDevice = onAddDevice,
                     onRefresh = onRefresh,
+                    onOpenHistory = onOpenHistory,
                     onOpenSettings = onOpenSettings,
                 )
             }
@@ -596,6 +620,7 @@ private fun HomeHeader(
     serverState: ServerState,
     onAddDevice: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     Row(
@@ -627,6 +652,9 @@ private fun HomeHeader(
         }
         IconButton(onClick = onRefresh) {
             Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.action_refresh))
+        }
+        IconButton(onClick = onOpenHistory) {
+            Icon(Icons.Rounded.History, contentDescription = stringResource(R.string.history_title))
         }
         IconButton(onClick = onOpenSettings) {
             Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.action_settings))

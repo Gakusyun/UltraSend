@@ -93,6 +93,7 @@ data class PinPrompt(
 class TransferManager(
     context: Context,
     private val settings: SettingsRepository,
+    private val history: HistoryRepository,
     private val client: PeerClient,
     private val localInfo: () -> RegisterDto,
     private val onPeer: (PeerDevice) -> Unit,
@@ -118,6 +119,7 @@ class TransferManager(
     private val pinAnswers = ConcurrentHashMap<String, CompletableDeferred<String?>>()
     private val peersByFingerprint = ConcurrentHashMap<String, PeerDevice>()
     private val browserUploads = ConcurrentHashMap<String, BrowserUpload>()
+    private val recordedTransfers = ConcurrentHashMap.newKeySet<String>()
     private val lastProgressAt = ConcurrentHashMap<String, Long>()
 
     override val pin: String?
@@ -576,7 +578,43 @@ class TransferManager(
     }
 
     private fun updateSession(id: String, block: (TransferSession) -> TransferSession) {
-        _transfers.value = _transfers.value.map { if (it.id == id) block(it) else it }
+        var updated: TransferSession? = null
+        _transfers.value = _transfers.value.map { session ->
+            if (session.id == id) block(session).also { updated = it } else session
+        }
+        updated?.let(::recordIfFinished)
+    }
+
+    private fun recordIfFinished(session: TransferSession) {
+        val finished = when (session.status) {
+            TransferStatus.COMPLETED,
+            TransferStatus.DECLINED,
+            TransferStatus.FAILED,
+            TransferStatus.CANCELLED,
+            -> true
+            else -> false
+        }
+        if (!finished || session.files.isEmpty()) return
+        if (!recordedTransfers.add(session.id)) return
+        history.add(
+            HistoryEntry(
+                id = session.id,
+                direction = if (session.direction == TransferDirection.SEND) "send" else "receive",
+                peerName = session.peerName,
+                peerFingerprint = session.peerFingerprint,
+                status = session.status.name.lowercase(),
+                files = session.files.map {
+                    HistoryFile(
+                        name = it.name,
+                        size = it.size,
+                        mime = it.mime,
+                        savedUri = it.savedUri,
+                    )
+                },
+                timestamp = session.startedAt,
+                error = session.error?.name?.lowercase(),
+            )
+        )
     }
 
     private fun updateFile(transferId: String, fileId: String, block: (TransferFile) -> TransferFile) {

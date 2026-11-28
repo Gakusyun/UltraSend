@@ -186,4 +186,17 @@
     <string name="web_receive_stop">Stop receiving</string>
     <string name="web_receive_banner">Link receiving active</string>
     <string name="web_receive_banner_desc">Tap to show the link</string>
+
+    <string name="history_title">History</string>
+    <string name="history_empty">No transfers yet</string>
+    <string name="history_clear">Clear history</string>
+    <string name="history_clear_confirm">Remove all transfer records? Files already saved are kept.</string>
+    <string name="history_today">Today</string>
+    <string name="history_yesterday">Yesterday</string>
+    <string name="history_status_completed">Completed</string>
+    <string name="action_delete">Delete</string>
+    <plurals name="history_file_count">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
 </resources>
