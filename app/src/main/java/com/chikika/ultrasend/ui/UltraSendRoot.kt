@@ -1638,11 +1638,6 @@ private fun SettingsScreen(
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     )
                 }
-                Text(
-                    stringResource(R.string.settings_pin_session_note),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
 
             SettingsCard(title = stringResource(R.string.settings_appearance)) {

@@ -207,8 +207,6 @@
     <string name="settings_service">接收服务</string>
     <string name="settings_service_desc">在局域网中监听并接收文件</string>
 
-    <string name="settings_pin_session_note">仅本次传输有效，不会写入任何存储。</string>
-
     <string name="web_receive_start">开始接收</string>
 
     <string name="settings_language">语言</string>

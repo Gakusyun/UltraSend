@@ -211,8 +211,6 @@
     <string name="settings_service">Receive service</string>
     <string name="settings_service_desc">Listen on the network and accept files</string>
 
-    <string name="settings_pin_session_note">Valid for one transfer only and never saved to disk.</string>
-
     <string name="web_receive_start">Start receiving</string>
 
     <string name="settings_language">Language</string>
