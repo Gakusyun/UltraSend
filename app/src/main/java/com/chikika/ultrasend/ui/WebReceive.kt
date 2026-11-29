@@ -1,8 +1,9 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package com.chikika.ultrasend.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,9 +41,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.chikika.ultrasend.R
 import com.chikika.ultrasend.WebReceiveState
@@ -52,13 +53,13 @@ import kotlinx.coroutines.withContext
 /** Entry card on the home screen: other devices send files through a browser. */
 @Composable
 internal fun WebReceiveCard(active: Boolean, onClick: () -> Unit) {
-    val container by androidx.compose.animation.animateColorAsState(
+    val container by animateColorAsState(
         targetValue = if (active) {
             MaterialTheme.colorScheme.secondaryContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerHigh
         },
-        animationSpec = tween(280),
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Color>(),
         label = "receiveCardColor",
     )
     val content = if (active) {
@@ -93,14 +94,13 @@ internal fun WebReceiveCard(active: Boolean, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(
                     stringResource(if (active) R.string.web_receive_banner else R.string.web_receive_entry),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
                     color = content,
                 )
                 Text(
                     stringResource(if (active) R.string.web_receive_banner_desc else R.string.web_receive_entry_desc),
                     style = MaterialTheme.typography.bodySmall,
-                    color = content.copy(alpha = 0.78f),
+                    color = content,
                 )
             }
         }
@@ -136,7 +136,6 @@ internal fun WebReceiveContent(
             Text(
                 stringResource(R.string.web_receive_title),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -150,10 +149,11 @@ internal fun WebReceiveContent(
         AnimatedContent(
             targetState = state,
             transitionSpec = {
+                val motionScheme = MaterialTheme.motionScheme
                 (
-                    fadeIn(animationSpec = tween(260)) +
-                        scaleIn(initialScale = 0.94f, animationSpec = tween(260))
-                    ) togetherWith fadeOut(animationSpec = tween(120))
+                    fadeIn(animationSpec = motionScheme.defaultEffectsSpec<Float>()) +
+                        scaleIn(initialScale = 0.94f, animationSpec = motionScheme.defaultSpatialSpec<Float>())
+                    ) togetherWith fadeOut(animationSpec = motionScheme.fastEffectsSpec<Float>())
             },
             label = "receive-link",
         ) { active ->
@@ -162,7 +162,7 @@ internal fun WebReceiveContent(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Surface(
                             color = androidx.compose.ui.graphics.Color.White,
-                            shape = RoundedCornerShape(20.dp),
+                            shape = MaterialTheme.shapes.largeIncreased,
                             modifier = Modifier.size(156.dp),
                         ) {
                             val bitmap = qr

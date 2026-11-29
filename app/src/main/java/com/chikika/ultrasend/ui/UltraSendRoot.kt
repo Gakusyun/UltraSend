@@ -1,6 +1,10 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3WindowSizeClassApi::class)
+
 package com.chikika.ultrasend.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -10,7 +14,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -23,11 +26,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,11 +38,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -57,6 +59,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Public
@@ -72,7 +75,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButtonMenu
 import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -83,10 +85,15 @@ import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -97,6 +104,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
+import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
+import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -115,7 +125,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -145,6 +154,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class Screen { Home, Settings, History }
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -245,26 +260,31 @@ fun UltraSendRoot() {
         showHistory -> Screen.History
         else -> Screen.Home
     }
-    // Shared-axis style transition: the new screen is on screen from the first
-    // frame (it slides in), so taps feel instant while the motion stays smooth.
-    AnimatedContent(
-        targetState = screen,
-        transitionSpec = {
-            val forward = targetState.ordinal > initialState.ordinal
-            val enter = if (forward) {
-                slideInHorizontally(animationSpec = tween(260)) { it / 3 }
-            } else {
-                slideInHorizontally(animationSpec = tween(260)) { -it / 3 }
-            } + fadeIn(animationSpec = tween(220))
-            val exit = if (forward) {
-                slideOutHorizontally(animationSpec = tween(220)) { -it / 6 }
-            } else {
-                slideOutHorizontally(animationSpec = tween(220)) { it / 6 }
-            } + fadeOut(animationSpec = tween(180))
-            enter togetherWith exit
-        },
-        label = "screen",
-    ) { target ->
+    val widthClass = context.findActivity()?.let { calculateWindowSizeClass(it) }?.widthSizeClass
+
+    // Shared composable for both the compact and the adaptive layouts.
+    val screenContent: @Composable () -> Unit = {
+        // Shared-axis style transition: the new screen is on screen from the first
+        // frame (it slides in), so taps feel instant while the motion stays smooth.
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = {
+                val forward = targetState.ordinal > initialState.ordinal
+                val motionScheme = MaterialTheme.motionScheme
+                val enter = if (forward) {
+                    slideInHorizontally(animationSpec = motionScheme.defaultSpatialSpec<Int>()) { it / 3 }
+                } else {
+                    slideInHorizontally(animationSpec = motionScheme.defaultSpatialSpec<Int>()) { -it / 3 }
+                } + fadeIn(animationSpec = motionScheme.defaultEffectsSpec<Float>())
+                val exit = if (forward) {
+                    slideOutHorizontally(animationSpec = motionScheme.fastSpatialSpec<Int>()) { -it / 6 }
+                } else {
+                    slideOutHorizontally(animationSpec = motionScheme.fastSpatialSpec<Int>()) { it / 6 }
+                } + fadeOut(animationSpec = motionScheme.fastEffectsSpec<Float>())
+                enter togetherWith exit
+            },
+            label = "screen",
+        ) { target ->
         when (target) {
             Screen.Settings -> {
                 BackHandler { showSettings = false }
@@ -357,6 +377,45 @@ fun UltraSendRoot() {
                 snackbarHostState = snackbarHostState,
             )
         }
+    }
+    }
+
+    when (widthClass) {
+        WindowWidthSizeClass.Expanded -> {
+            Row(Modifier.fillMaxSize()) {
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    NavigationRailItem(
+                        selected = screen == Screen.Home,
+                        onClick = { showSettings = false; showHistory = false },
+                        icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
+                        label = { Text(stringResource(R.string.nav_home)) },
+                    )
+                    NavigationRailItem(
+                        selected = screen == Screen.History,
+                        onClick = { showSettings = false; showHistory = true },
+                        icon = { Icon(Icons.Rounded.History, contentDescription = null) },
+                        label = { Text(stringResource(R.string.history_title)) },
+                    )
+                    NavigationRailItem(
+                        selected = screen == Screen.Settings,
+                        onClick = { showSettings = true; showHistory = false },
+                        icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                        label = { Text(stringResource(R.string.action_settings)) },
+                    )
+                }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.fillMaxHeight().widthIn(max = 1040.dp)) { screenContent() }
+                }
+            }
+        }
+        WindowWidthSizeClass.Medium -> {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.fillMaxHeight().widthIn(max = 1040.dp)) { screenContent() }
+            }
+        }
+        else -> screenContent()
     }
 
     if (showAddDialog) {
@@ -705,8 +764,6 @@ private fun HomeHeader(
             Text(
                 stringResource(R.string.app_name),
                 style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.W300,
-                letterSpacing = (-1).sp,
             )
         }
         IconButton(onClick = onAddDevice) {
@@ -730,15 +787,13 @@ private fun StatusCard(alias: String, serverState: ServerState) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(32.dp))
+            .clip(MaterialTheme.shapes.extraLargeIncreased)
             .background(colors.primaryContainer)
             .padding(horizontal = 24.dp, vertical = 20.dp)
     ) {
         Text(
             alias,
             style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.W800,
-            letterSpacing = (-0.5).sp,
             color = colors.onPrimaryContainer,
         )
         Spacer(Modifier.height(4.dp))
@@ -749,14 +804,14 @@ private fun StatusCard(alias: String, serverState: ServerState) {
                 stringResource(R.string.status_offline)
             },
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.onPrimaryContainer.copy(alpha = 0.72f),
+            color = colors.onPrimaryContainer,
         )
         if (serverState.addresses.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
             Text(
                 serverState.addresses.joinToString("  ·  ") { "$it:${serverState.port}" },
                 style = MaterialTheme.typography.bodySmall,
-                color = colors.onPrimaryContainer.copy(alpha = 0.62f),
+                color = colors.onPrimaryContainer,
             )
         }
     }
@@ -780,19 +835,18 @@ private fun WebShareBanner(webShare: WebShareState, onClick: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(
                     stringResource(R.string.web_share_banner),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
                 )
                 Text(
                     pluralStringResource(R.plurals.web_share_file_count, webShare.fileCount, webShare.fileCount),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
             }
             Text(
                 stringResource(R.string.web_share_banner_desc),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
         }
     }
@@ -806,7 +860,7 @@ private fun SectionHeader(title: String, count: Int, onRefresh: (() -> Unit)?) {
             .padding(top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(title, style = MaterialTheme.typography.titleMediumEmphasized)
         Spacer(Modifier.width(8.dp))
         Text(
             count.toString(),
@@ -954,7 +1008,7 @@ private fun DeviceAvatar(peer: PeerDevice) {
     }
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.large,
         modifier = Modifier.size(46.dp),
     ) {
         Icon(
@@ -973,7 +1027,7 @@ private fun TransferRow(transfer: TransferSession, onClick: () -> Unit, onCancel
     val done = transfer.files.sumOf { it.progress }.coerceAtMost(total)
     val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
         targetValue = done.toFloat() / total.toFloat(),
-        animationSpec = androidx.compose.animation.core.tween(420),
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>(),
         label = "transferProgress",
     )
     val active = transfer.status == TransferStatus.ACTIVE || transfer.status == TransferStatus.PREPARING ||
@@ -1236,7 +1290,6 @@ private fun PeerSheet(
         Text(
             stringResource(R.string.send_to_title),
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.height(12.dp))
         if (peers.isEmpty()) {
@@ -1314,13 +1367,12 @@ private fun PeerSheet(
                 Column(Modifier.weight(1f)) {
                     Text(
                         stringResource(R.string.web_share_entry),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMediumEmphasized,
                     )
                     Text(
                         stringResource(R.string.web_share_entry_desc),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
                 }
             }
@@ -1347,7 +1399,6 @@ private fun WebShareContent(state: WebShareState, onCopy: (String) -> Unit, onSt
             Text(
                 stringResource(R.string.web_share_title),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -1360,7 +1411,7 @@ private fun WebShareContent(state: WebShareState, onCopy: (String) -> Unit, onSt
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(
                 color = androidx.compose.ui.graphics.Color.White,
-                shape = RoundedCornerShape(20.dp),
+                shape = MaterialTheme.shapes.largeIncreased,
                 modifier = Modifier.size(156.dp),
             ) {
                 qr?.let { bitmap: androidx.compose.ui.graphics.ImageBitmap ->
@@ -1394,7 +1445,6 @@ private fun WebShareContent(state: WebShareState, onCopy: (String) -> Unit, onSt
                 Text(
                     state.code,
                     style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.W800,
                     letterSpacing = 6.sp,
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 )
@@ -1572,7 +1622,6 @@ private fun SettingsScreen(
                     Text(
                         pin,
                         style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.W800,
                         letterSpacing = 6.sp,
                         fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     )
@@ -1707,8 +1756,7 @@ private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> U
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMediumEmphasized,
             )
             content()
         }
@@ -1735,7 +1783,6 @@ private fun SettingsSwitchRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SettingsChoiceRow(
     label: String,
@@ -1745,15 +1792,14 @@ private fun SettingsChoiceRow(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            options.forEach { (key, text) ->
-                FilterChip(
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, (key, text) ->
+                SegmentedButton(
                     selected = selected == key,
                     onClick = { onSelect(key) },
-                    label = { Text(text) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                    label = { Text(text, maxLines = 1) },
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
