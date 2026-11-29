@@ -53,6 +53,17 @@ class IncomingNotifier(private val context: Context) {
             Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        // A full-screen intent is what makes Android show a heads-up banner even
+        // while the user is busy in another app (Android 10+). Without it a high
+        // priority notification is silently dropped into the shade instead.
+        val fullScreenIntent = PendingIntent.getActivity(
+            context,
+            request.sessionId.hashCode() + 1,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(EXTRA_FULL_SCREEN_INCOMING, true),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_INCOMING)
             .setSmallIcon(R.drawable.ic_stat_ultrasend)
@@ -64,7 +75,8 @@ class IncomingNotifier(private val context: Context) {
                 )
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setFullScreenIntent(fullScreenIntent, true)
             .setAutoCancel(true)
             .setContentIntent(openApp)
             .addAction(0, context.getString(R.string.notif_action_decline), declineIntent)
@@ -110,6 +122,7 @@ class IncomingNotifier(private val context: Context) {
         const val ACTION_ACCEPT = "com.chikika.ultrasend.action.ACCEPT"
         const val ACTION_DECLINE = "com.chikika.ultrasend.action.DECLINE"
         const val EXTRA_SESSION_ID = "session_id"
+        const val EXTRA_FULL_SCREEN_INCOMING = "com.chikika.ultrasend.extra.FULL_SCREEN_INCOMING"
         private const val CHANNEL_INCOMING = "ultrasend_incoming"
 
         fun idFor(sessionId: String): Int = 1000 + (sessionId.hashCode() and 0x7FFFFFF)

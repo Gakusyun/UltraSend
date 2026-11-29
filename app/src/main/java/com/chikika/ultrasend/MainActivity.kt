@@ -15,6 +15,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.chikika.ultrasend.data.IncomingNotifier
 import com.chikika.ultrasend.ui.UltraSendRoot
 import com.chikika.ultrasend.ui.theme.UltraSendTheme
 
@@ -25,6 +26,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyFullScreenIncoming(intent)
         val settings = UltraSendApp.container(this).settings
         // The app theme can be forced independently of the system, so resolve
         // the bar icon tint from the setting instead of the system night mode.
@@ -70,7 +72,17 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        applyFullScreenIncoming(intent)
         handleSharedIntent(intent)
+    }
+
+    /** Let an incoming-transfer full-screen intent show over the lock screen. */
+    private fun applyFullScreenIncoming(intent: Intent?) {
+        if (intent?.getBooleanExtra(IncomingNotifier.EXTRA_FULL_SCREEN_INCOMING, false) != true) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
     }
 
     private fun handleSharedIntent(intent: Intent?) {
