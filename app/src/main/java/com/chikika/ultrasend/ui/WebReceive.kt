@@ -146,10 +146,10 @@ internal fun WebReceiveContent(
         )
         Spacer(Modifier.height(16.dp))
 
+        val motionScheme = MaterialTheme.motionScheme
         AnimatedContent(
             targetState = state,
             transitionSpec = {
-                val motionScheme = MaterialTheme.motionScheme
                 (
                     fadeIn(animationSpec = motionScheme.defaultEffectsSpec<Float>()) +
                         scaleIn(initialScale = 0.94f, animationSpec = motionScheme.defaultSpatialSpec<Float>())

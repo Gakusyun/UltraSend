@@ -127,6 +127,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
@@ -264,22 +265,22 @@ fun UltraSendRoot() {
 
     // Shared composable for both the compact and the adaptive layouts.
     val screenContent: @Composable () -> Unit = {
+        val motionScheme = MaterialTheme.motionScheme
         // Shared-axis style transition: the new screen is on screen from the first
         // frame (it slides in), so taps feel instant while the motion stays smooth.
         AnimatedContent(
             targetState = screen,
             transitionSpec = {
                 val forward = targetState.ordinal > initialState.ordinal
-                val motionScheme = MaterialTheme.motionScheme
                 val enter = if (forward) {
-                    slideInHorizontally(animationSpec = motionScheme.defaultSpatialSpec<Int>()) { it / 3 }
+                    slideInHorizontally(animationSpec = motionScheme.defaultSpatialSpec<IntOffset>()) { it / 3 }
                 } else {
-                    slideInHorizontally(animationSpec = motionScheme.defaultSpatialSpec<Int>()) { -it / 3 }
+                    slideInHorizontally(animationSpec = motionScheme.defaultSpatialSpec<IntOffset>()) { -it / 3 }
                 } + fadeIn(animationSpec = motionScheme.defaultEffectsSpec<Float>())
                 val exit = if (forward) {
-                    slideOutHorizontally(animationSpec = motionScheme.fastSpatialSpec<Int>()) { -it / 6 }
+                    slideOutHorizontally(animationSpec = motionScheme.fastSpatialSpec<IntOffset>()) { -it / 6 }
                 } else {
-                    slideOutHorizontally(animationSpec = motionScheme.fastSpatialSpec<Int>()) { it / 6 }
+                    slideOutHorizontally(animationSpec = motionScheme.fastSpatialSpec<IntOffset>()) { it / 6 }
                 } + fadeOut(animationSpec = motionScheme.fastEffectsSpec<Float>())
                 enter togetherWith exit
             },
