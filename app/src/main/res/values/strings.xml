@@ -199,7 +199,7 @@
     <string name="web_receive_start">Start receiving</string>
 
     <string name="settings_language">Language</string>
-    <string name="language_system">System default</string>
+    <string name="language_system">System</string>
 
     <string name="action_favorite">Add to favorites</string>
     <string name="action_unfavorite">Remove from favorites</string>
