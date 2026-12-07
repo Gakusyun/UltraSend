@@ -181,7 +181,7 @@ class WebReceiveServer(
             requestWindows.entries.removeIf { (_, window) ->
                 synchronized(window) { now - window[0] > RATE_WINDOW_MS }
             }
-            attempts.keys.removeIf { it !in requestWindows }
+            attempts.keys.removeIf { !requestWindows.containsKey(it) }
         }
         val window = requestWindows.computeIfAbsent(address) { LongArray(2) }
         synchronized(window) {
