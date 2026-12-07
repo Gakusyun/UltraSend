@@ -17,7 +17,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
-import java.io.Closeable
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
@@ -39,7 +38,7 @@ class LocalSendServer(
     private val identity: () -> DeviceIdentity,
     private val localInfo: () -> RegisterDto,
     private val delegate: Delegate,
-) : Closeable {
+) {
 
     interface Delegate {
         /** Optional PIN required for prepare-upload. */
@@ -572,14 +571,6 @@ class LocalSendServer(
             }
             if (ended) delegate.onSessionEnd(sessionId)
         }
-    }
-
-    override fun close() {
-        isRunning = false
-        runCatching { serverSocket?.close() }
-        serverSocket = null
-        port = 0
-        scope.cancel()
     }
 
     private fun copyBody(
