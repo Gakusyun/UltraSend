@@ -121,6 +121,9 @@ internal fun HistoryScreen(
         val yesterday = dayFormat.format(
             Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }.time
         )
+        val grouped = remember(entries) {
+            entries.groupBy { dayFormat.format(Date(it.timestamp)) }.toList()
+        }
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -128,11 +131,8 @@ internal fun HistoryScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            var lastDay: String? = null
-            items(entries, key = { it.id }) { entry ->
-                val day = dayFormat.format(Date(entry.timestamp))
-                if (day != lastDay) {
-                    lastDay = day
+            grouped.forEach { (day, dayEntries) ->
+                item(key = "day-$day") {
                     Text(
                         when (day) {
                             today -> stringResource(R.string.history_today)
@@ -144,11 +144,13 @@ internal fun HistoryScreen(
                         modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
                     )
                 }
-                HistoryRow(
-                    entry = entry,
-                    time = timeFormat.format(Date(entry.timestamp)),
-                    onClick = { detail = entry },
-                )
+                items(dayEntries, key = { it.id }) { entry ->
+                    HistoryRow(
+                        entry = entry,
+                        time = timeFormat.format(Date(entry.timestamp)),
+                        onClick = { detail = entry },
+                    )
+                }
             }
         }
     }

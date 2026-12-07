@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Peers and the share pages are local-network HTTP servers. Outgoing
-         cleartext stays off except for loopback. -->
+    <!-- LocalSend peer connections and the browser share pages use native
+         sockets, which NetworkSecurityConfig does not govern. Keep cleartext
+         off for platform HTTP clients and WebView; only loopback is exempt. -->
     <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">localhost</domain>

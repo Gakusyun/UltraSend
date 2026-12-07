@@ -637,7 +637,6 @@ private fun HomeScreen(
     onToggleFavorite: (PeerDevice) -> Unit,
     snackbarHostState: SnackbarHostState,
 ) {
-    var searchTick by remember { mutableStateOf(0) }
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
@@ -691,10 +690,7 @@ private fun HomeScreen(
             item {
                 HomeHeader(
                     onAddDevice = onAddDevice,
-                    onRefresh = {
-                        searchTick++
-                        onRefresh()
-                    },
+                    onRefresh = onRefresh,
                     onOpenHistory = onOpenHistory,
                     onOpenSettings = onOpenSettings,
                 )

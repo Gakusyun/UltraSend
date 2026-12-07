@@ -14,13 +14,11 @@ class FavoritesRepository(context: Context) {
     )
     val favorites: StateFlow<Set<String>> = _favorites.asStateFlow()
 
+    @Synchronized
     fun toggle(fingerprint: String) {
         val current = _favorites.value
-        val next = if (fingerprint.uppercase() in current) {
-            current - fingerprint.uppercase()
-        } else {
-            current + fingerprint.uppercase()
-        }
+        val key = fingerprint.uppercase()
+        val next = if (key in current) current - key else current + key
         prefs.edit().putStringSet(KEY_FAVORITES, next).apply()
         _favorites.value = next
     }

@@ -78,9 +78,6 @@ class WebShareServer(
     private val requestWindows = ConcurrentHashMap<String, LongArray>()
 
     @Volatile
-    private var expiresAt: Long = 0
-
-    @Volatile
     private var socket: ServerSocket? = null
 
     @Volatile
@@ -96,7 +93,6 @@ class WebShareServer(
                 server.bind(InetSocketAddress(candidate), 20)
                 socket = server
                 port = candidate
-                expiresAt = System.currentTimeMillis() + TTL_MS
                 scope.launch { acceptLoop(server) }
                 scope.launch {
                     delay(TTL_MS)

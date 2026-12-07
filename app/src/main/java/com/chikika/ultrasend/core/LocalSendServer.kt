@@ -229,7 +229,7 @@ class LocalSendServer(
         fingerprint: String?,
     ) {
         val path = head.target.substringBefore('?')
-        val query = Uri.parse("http://local$" + head.target).queryParameterMap()
+        val query = Uri.parse("http://local" + head.target).queryParameterMap()
         val remoteIp = socket.inetAddress?.hostAddress ?: ""
         Log.d(TAG, "${head.method} $path from $remoteIp")
 

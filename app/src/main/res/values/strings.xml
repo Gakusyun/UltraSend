@@ -2,7 +2,6 @@
     <string name="app_name">UltraSend</string>
     <string name="nav_home">Home</string>
 
-    <string name="status_online">Online · port %1$d</string>
     <string name="status_offline">Service not running</string>
     <string name="status_ready">Ready and discoverable</string>
     <string name="action_refresh">Refresh</string>
@@ -18,10 +17,6 @@
     <string name="action_decline">Decline</string>
     <string name="action_open">Open</string>
     <string name="action_cancel_transfer">Cancel transfer</string>
-    <string name="action_copy_link">Copy link</string>
-    <string name="action_stop_share">Stop sharing</string>
-    <string name="action_save_name">Save name</string>
-    <string name="action_save_pin">Save PIN</string>
     <string name="action_copy_fingerprint">Copy fingerprint</string>
 
     <string name="snack_sending_to">Sending to %1$s</string>
@@ -30,7 +25,6 @@
     <string name="snack_connect_failed">Could not connect to that device</string>
     <string name="snack_link_copied">Link copied</string>
     <string name="snack_web_share_failed">Could not start browser sharing</string>
-    <string name="snack_nothing_to_send">No files to send</string>
     <string name="snack_files_truncated">Only the first %1$d files were added</string>
 
     <string name="send_to_title">Send to</string>
@@ -39,9 +33,6 @@
     <string name="field_ip">IP address</string>
     <string name="field_port">Port</string>
 
-    <string name="stat_devices">Devices</string>
-    <string name="stat_transfers">Transfers</string>
-    <string name="stat_lan">LAN</string>
     <string name="section_devices">Nearby devices</string>
     <string name="section_transfers">Transfers</string>
     <string name="empty_devices_title">Searching for nearby devices</string>
@@ -74,7 +65,6 @@
     <string name="error_integrity">File verification failed</string>
     <string name="error_unknown">Something went wrong</string>
 
-    <string name="incoming_title">Receive files</string>
     <string name="incoming_from">From %1$s</string>
 
     <string name="pin_title">Enter PIN</string>
@@ -89,7 +79,6 @@
     <string name="settings_fingerprint">Certificate fingerprint</string>
     <string name="settings_pin_title">Receive PIN</string>
     <string name="settings_pin_desc">Generates a one-time PIN for the next receive. Senders must enter it before sending.</string>
-    <string name="settings_pin_hint">6-digit PIN</string>
     <string name="settings_receive">Receiving</string>
     <string name="settings_auto_save">Auto-save</string>
     <string name="settings_auto_save_desc">Save files to Downloads/UltraSend</string>
@@ -107,7 +96,6 @@
     <string name="web_share_banner_desc">Tap to show the link</string>
     <string name="web_share_entry">Send via link</string>
     <string name="web_share_entry_desc">Others download with a browser, no app needed</string>
-    <string name="web_share_ready">Browser sharing ready</string>
     <string name="web_share_no_wifi">Not connected to Wi-Fi; the link may be unreachable.</string>
     <string name="web_share_page_title">UltraSend · Download files</string>
     <string name="web_share_page_heading">Files shared from %1$s</string>
@@ -169,7 +157,6 @@
     <string name="web_receive_page_hint">Pick or drop files below. Keep UltraSend open on the receiving device.</string>
     <string name="web_receive_pick">Choose files</string>
     <string name="web_receive_drop">or drop them here</string>
-    <string name="web_receive_empty">No files yet</string>
     <string name="web_receive_uploading">Sending…</string>
     <string name="web_receive_done">Received</string>
     <string name="web_receive_failed">Failed</string>
@@ -177,14 +164,12 @@
     <string name="web_receive_pin_title">Enter PIN</string>
     <string name="web_receive_pin_hint">The receiving device requires a PIN.</string>
     <string name="web_receive_too_many">Too many attempts. Restart the link on the receiving device.</string>
-    <string name="web_receive_received">Received via link</string>
     <string name="web_receive_auto_accept">Accept automatically</string>
     <string name="web_receive_auto_accept_desc">Store browser uploads without asking</string>
     <string name="web_receive_pin_note">PIN required</string>
     <string name="web_receive_no_pin">Anyone on this Wi-Fi can send</string>
     <string name="web_receive_approval_title">Browser upload</string>
     <string name="web_receive_approval_text">%1$s wants to send “%2$s”.</string>
-    <string name="web_receive_open">Open in browser</string>
     <string name="web_receive_stop">Stop receiving</string>
     <string name="web_receive_banner">Link receiving active</string>
     <string name="web_receive_banner_desc">Tap to show the link</string>

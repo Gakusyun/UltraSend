@@ -2,7 +2,6 @@
     <string name="app_name">UltraSend</string>
     <string name="nav_home">首页</string>
 
-    <string name="status_online">在线 · 端口 %1$d</string>
     <string name="status_offline">服务未启动</string>
     <string name="status_ready">本机已就绪，可被发现</string>
     <string name="action_refresh">刷新</string>
@@ -18,10 +17,6 @@
     <string name="action_decline">拒绝</string>
     <string name="action_open">打开</string>
     <string name="action_cancel_transfer">取消传输</string>
-    <string name="action_copy_link">复制链接</string>
-    <string name="action_stop_share">停止分享</string>
-    <string name="action_save_name">保存名称</string>
-    <string name="action_save_pin">保存 PIN</string>
     <string name="action_copy_fingerprint">复制指纹</string>
 
     <string name="snack_sending_to">正在发送给 %1$s</string>
@@ -30,7 +25,6 @@
     <string name="snack_connect_failed">无法连接到该设备</string>
     <string name="snack_link_copied">链接已复制</string>
     <string name="snack_web_share_failed">无法启动浏览器分享</string>
-    <string name="snack_nothing_to_send">没有可发送的文件</string>
     <string name="snack_files_truncated">仅添加了前 %1$d 个文件</string>
 
     <string name="send_to_title">发送到</string>
@@ -39,9 +33,6 @@
     <string name="field_ip">IP 地址</string>
     <string name="field_port">端口</string>
 
-    <string name="stat_devices">设备</string>
-    <string name="stat_transfers">传输</string>
-    <string name="stat_lan">局域网</string>
     <string name="section_devices">附近设备</string>
     <string name="section_transfers">传输记录</string>
     <string name="empty_devices_title">正在搜索附近设备</string>
@@ -74,7 +65,6 @@
     <string name="error_integrity">文件校验失败</string>
     <string name="error_unknown">发生未知错误</string>
 
-    <string name="incoming_title">接收文件</string>
     <string name="incoming_from">来自 %1$s</string>
 
     <string name="pin_title">输入 PIN</string>
@@ -89,7 +79,6 @@
     <string name="settings_fingerprint">证书指纹</string>
     <string name="settings_pin_title">接收 PIN</string>
     <string name="settings_pin_desc">为下一次接收生成一次性 PIN，发送方需要输入后才能发送。</string>
-    <string name="settings_pin_hint">6 位数字 PIN</string>
     <string name="settings_receive">接收</string>
     <string name="settings_auto_save">自动保存</string>
     <string name="settings_auto_save_desc">文件保存到 下载/UltraSend</string>
@@ -107,7 +96,6 @@
     <string name="web_share_banner_desc">点击查看链接</string>
     <string name="web_share_entry">通过链接发送</string>
     <string name="web_share_entry_desc">对方用浏览器即可下载，无需安装应用</string>
-    <string name="web_share_ready">浏览器分享已就绪</string>
     <string name="web_share_no_wifi">未连接 Wi-Fi，链接可能无法访问。</string>
     <string name="web_share_page_title">UltraSend · 下载文件</string>
     <string name="web_share_page_heading">来自 %1$s 的文件</string>
@@ -166,7 +154,6 @@
     <string name="web_receive_page_hint">在下方选择或拖入文件，接收端请保持 UltraSend 打开。</string>
     <string name="web_receive_pick">选择文件</string>
     <string name="web_receive_drop">或拖放到这里</string>
-    <string name="web_receive_empty">还没有文件</string>
     <string name="web_receive_uploading">发送中…</string>
     <string name="web_receive_done">已接收</string>
     <string name="web_receive_failed">失败</string>
@@ -174,14 +161,12 @@
     <string name="web_receive_pin_title">输入 PIN</string>
     <string name="web_receive_pin_hint">接收端设置了 PIN 密码。</string>
     <string name="web_receive_too_many">尝试次数过多，请在接收端重新开启链接。</string>
-    <string name="web_receive_received">通过链接接收</string>
     <string name="web_receive_auto_accept">自动接受</string>
     <string name="web_receive_auto_accept_desc">浏览器上传无需确认直接保存</string>
     <string name="web_receive_pin_note">需要 PIN</string>
     <string name="web_receive_no_pin">同一 Wi-Fi 内任何人都可以发送</string>
     <string name="web_receive_approval_title">浏览器上传</string>
     <string name="web_receive_approval_text">%1$s 想要发送「%2$s」。</string>
-    <string name="web_receive_open">在浏览器打开</string>
     <string name="web_receive_stop">停止接收</string>
     <string name="web_receive_banner">链接接收中</string>
     <string name="web_receive_banner_desc">点按查看链接</string>

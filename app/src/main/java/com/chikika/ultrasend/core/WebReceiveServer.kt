@@ -25,6 +25,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.Closeable
 import java.io.InputStream
@@ -47,7 +48,6 @@ class WebReceiveServer(
     private val context: Context,
     private val alias: String,
     private val pinProvider: () -> String?,
-    private val autoAccept: () -> Boolean,
     private val sink: UploadSink,
     private val onExpired: () -> Unit = {},
 ) : Closeable {
@@ -406,7 +406,7 @@ class WebReceiveServer(
             """.trimIndent(),
             head = "",
             script = """
-                const labels = { sending: '$sending', done: '$done', failed: '$failed', rejected: '$rejected' };
+                const labels = { sending: ${JSONObject.quote(sending)}, done: ${JSONObject.quote(done)}, failed: ${JSONObject.quote(failed)}, rejected: ${JSONObject.quote(rejected)} };
                 const picker = document.getElementById('picker');
                 const drop = document.getElementById('drop');
                 const queue = document.getElementById('queue');

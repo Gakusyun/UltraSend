@@ -398,7 +398,6 @@ class AppContainer(context: Context) {
                 context = appContext,
                 alias = settings.alias.value,
                 pinProvider = { settings.pin.value.takeIf { it.isNotBlank() } },
-                autoAccept = { settings.autoAcceptBrowser.value },
                 sink = browserSink,
                 onExpired = {
                     _webReceive.value = null
