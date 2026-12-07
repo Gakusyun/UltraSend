@@ -20,6 +20,8 @@ import com.chikika.ultrasend.ui.UltraSendRoot
 import com.chikika.ultrasend.ui.theme.UltraSendTheme
 
 class MainActivity : ComponentActivity() {
+    private var pendingFullScreenIncoming = false
+
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
     }
@@ -80,6 +82,11 @@ class MainActivity : ComponentActivity() {
      */
     override fun onResume() {
         super.onResume()
+        if (!pendingFullScreenIncoming && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(false)
+            setTurnScreenOn(false)
+        }
+        pendingFullScreenIncoming = false
         stopService(Intent(this, com.chikika.ultrasend.service.UltraSendService::class.java))
     }
 
@@ -93,6 +100,7 @@ class MainActivity : ComponentActivity() {
     /** Let an incoming-transfer full-screen intent show over the lock screen. */
     private fun applyFullScreenIncoming(intent: Intent?) {
         if (intent?.getBooleanExtra(IncomingNotifier.EXTRA_FULL_SCREEN_INCOMING, false) != true) return
+        pendingFullScreenIncoming = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)

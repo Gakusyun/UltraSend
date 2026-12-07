@@ -1,6 +1,9 @@
 package com.chikika.ultrasend.data
 
 import android.Manifest
+import android.app.Activity
+import android.app.Application
+import android.app.Application.ActivityLifecycleCallbacks
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -18,14 +22,42 @@ import com.chikika.ultrasend.util.formatBytes
 /** Ongoing progress notification for active transfers. */
 class TransferNotifier(private val context: Context) {
 
+    @Volatile
     private var lastUpdate = 0L
+
+    @Volatile
     private var visible = false
+
+    @Volatile
+    private var uiResumed = false
 
     init {
         createChannel()
+        (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(
+            object : ActivityLifecycleCallbacks {
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+                override fun onActivityStarted(activity: Activity) = Unit
+                override fun onActivityResumed(activity: Activity) {
+                    uiResumed = true
+                    clear()
+                }
+                override fun onActivityPaused(activity: Activity) {
+                    uiResumed = false
+                }
+                override fun onActivityStopped(activity: Activity) = Unit
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+                override fun onActivityDestroyed(activity: Activity) = Unit
+            },
+        )
     }
 
     fun update(sessions: List<TransferSession>) {
+        // No notification while the UI is in front; the transfer is visible
+        // on screen already and the background-only service has been stopped.
+        if (uiResumed) {
+            clear()
+            return
+        }
         val active = sessions.filter {
             it.status == TransferStatus.ACTIVE ||
                 it.status == TransferStatus.PREPARING ||
