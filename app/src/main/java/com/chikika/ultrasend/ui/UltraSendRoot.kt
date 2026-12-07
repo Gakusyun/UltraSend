@@ -175,6 +175,7 @@ fun UltraSendRoot() {
     val incoming by container.transfers.incoming.collectAsStateWithLifecycle()
     val pinPrompt by container.transfers.pinPrompt.collectAsStateWithLifecycle()
     val serverState by container.serverState.collectAsStateWithLifecycle()
+    val fingerprint by container.fingerprint.collectAsStateWithLifecycle()
     val alias by container.settings.alias.collectAsStateWithLifecycle()
     val language by container.settings.language.collectAsStateWithLifecycle()
     val oled by container.settings.oled.collectAsStateWithLifecycle()
@@ -297,7 +298,7 @@ fun UltraSendRoot() {
                     alias = alias,
                     pin = pin,
                     quickSave = quickSave,
-                    fingerprint = container.identity.fingerprint,
+                    fingerprint = fingerprint,
                     port = serverState.port,
                     serverRunning = serverState.running,
                     language = language,

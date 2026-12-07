@@ -10,6 +10,7 @@ class UltraSendApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        container.prepareIdentity()
         if (container.settings.serviceEnabled.value) container.start()
     }
 

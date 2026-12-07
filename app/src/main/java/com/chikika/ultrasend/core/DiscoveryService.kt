@@ -25,7 +25,7 @@ import java.net.NetworkInterface
  */
 class DiscoveryService(
     context: Context,
-    private val identity: DeviceIdentity,
+    private val identity: () -> DeviceIdentity,
     private val localInfo: () -> RegisterDto,
     private val client: PeerClient,
     private val onPeer: (PeerDevice) -> Unit,
@@ -126,7 +126,7 @@ class DiscoveryService(
             val message = runCatching {
                 LsJson.decodeFromString(MulticastMessageDto.serializer(), text)
             }.getOrNull() ?: continue
-            if (message.fingerprint.equals(identity.fingerprint, ignoreCase = true)) continue
+            if (message.fingerprint.equals(identity().fingerprint, ignoreCase = true)) continue
             if (!message.version.startsWith("2.")) continue
             val host = packet.address?.hostAddress ?: continue
             registerPeer(host, message)

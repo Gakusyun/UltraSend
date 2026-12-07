@@ -35,7 +35,7 @@ sealed interface UploadResult {
 }
 
 /** HTTP client for LocalSend protocol v2.2, pinned to a peer certificate. */
-class PeerClient(private val identity: DeviceIdentity) {
+class PeerClient(private val identity: () -> DeviceIdentity) {
 
     /**
      * One client per pinned fingerprint. Bounded so scanning or manually
@@ -59,7 +59,7 @@ class PeerClient(private val identity: DeviceIdentity) {
     }
 
     private fun buildClient(key: String): OkHttpClient {
-        val (context, trust) = Tls.clientContext(identity, key.takeIf { it != "-" })
+        val (context, trust) = Tls.clientContext(identity(), key.takeIf { it != "-" })
         return OkHttpClient.Builder()
             .sslSocketFactory(context.socketFactory, trust)
             .hostnameVerifier { _, _ -> true }

@@ -73,12 +73,16 @@ class AppContainer(context: Context) {
     )
     private val lifecycleLock = Mutex()
 
-    val identity: DeviceIdentity = IdentityStore.loadOrCreate(context.filesDir)
+    // Key generation and disk IO run on the IO thread when the identity is
+    // first needed, never on the Application.onCreate thread.
+    private val identity: DeviceIdentity by lazy { IdentityStore.loadOrCreate(appContext.filesDir) }
+    private val _fingerprint = MutableStateFlow("")
+    val fingerprint: StateFlow<String> = _fingerprint.asStateFlow()
     val settings = SettingsRepository(context)
     val history = HistoryRepository(context)
     val favorites = FavoritesRepository(context)
     private val transferNotifier = TransferNotifier(appContext)
-    val client = PeerClient(identity)
+    val client = PeerClient(::identity)
 
     private val _peers = MutableStateFlow<List<PeerDevice>>(emptyList())
     val peers: StateFlow<List<PeerDevice>> = _peers.asStateFlow()
@@ -118,8 +122,8 @@ class AppContainer(context: Context) {
         onPeer = ::onPeer,
     )
 
-    val server = LocalSendServer(identity, ::localInfo, transfers)
-    val discovery = DiscoveryService(context, identity, ::localInfo, client, ::onPeer)
+    val server = LocalSendServer(::identity, ::localInfo, transfers)
+    val discovery = DiscoveryService(context, ::identity, ::localInfo, client, ::onPeer)
 
     @Volatile
     private var port: Int = 0
@@ -140,6 +144,11 @@ class AppContainer(context: Context) {
         protocol = "https",
         download = false,
     )
+
+    /** Loads the identity off the main thread even when the listener is off. */
+    fun prepareIdentity() {
+        scope.launch { _fingerprint.value = identity.fingerprint }
+    }
 
     fun start() {
         synchronized(this) {

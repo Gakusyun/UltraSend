@@ -36,7 +36,7 @@ import javax.net.ssl.SSLSocket
  * connection; uploads are streamed straight into the receiver's target.
  */
 class LocalSendServer(
-    private val identity: DeviceIdentity,
+    private val identity: () -> DeviceIdentity,
     private val localInfo: () -> RegisterDto,
     private val delegate: Delegate,
 ) : Closeable {
@@ -100,7 +100,7 @@ class LocalSendServer(
 
     fun start(): Int {
         if (isRunning) return port
-        val context = Tls.serverContext(identity)
+        val context = Tls.serverContext(identity())
         var lastError: Exception? = null
         for (candidate in DEFAULT_PORT until DEFAULT_PORT + 20) {
             try {
