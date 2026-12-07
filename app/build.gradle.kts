@@ -13,6 +13,17 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+// Bumped on every Gradle invocation so the installed build always carries a
+// fresh code/name. Keep this file in git; it is the source of truth.
+val versionFile = rootProject.file("version.properties")
+val versionProperties = Properties().apply {
+    if (versionFile.exists()) versionFile.inputStream().use { load(it) }
+}
+val versionCodeValue = (versionProperties.getProperty("VERSION_CODE") ?: "0").toInt() + 1
+val versionNameValue = "${versionProperties.getProperty("VERSION_NAME") ?: "0.1.0"} ($versionCodeValue)"
+versionProperties.setProperty("VERSION_CODE", versionCodeValue.toString())
+versionFile.outputStream().use { versionProperties.store(it, "Auto-bumped on build") }
+
 android {
     namespace = "com.chikika.ultrasend"
     compileSdk {
@@ -26,8 +37,8 @@ android {
         applicationId = "com.chikika.ultrasend"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = versionCodeValue
+        versionName = versionNameValue
 
         vectorDrawables.useSupportLibrary = true
     }

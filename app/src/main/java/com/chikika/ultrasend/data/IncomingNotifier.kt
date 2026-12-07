@@ -1,6 +1,9 @@
 package com.chikika.ultrasend.data
 
 import android.Manifest
+import android.app.Activity
+import android.app.Application
+import android.app.Application.ActivityLifecycleCallbacks
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -15,18 +19,41 @@ import com.chikika.ultrasend.MainActivity
 import com.chikika.ultrasend.R
 import com.chikika.ultrasend.core.IncomingFileRequest
 
-/** Shows incoming transfer requests when the UI is not in front of the user. */
+/** Shows incoming transfer requests only when the UI is not in front of the user. */
 class IncomingNotifier(private val context: Context) {
+
+    @Volatile
+    private var uiResumed = false
 
     init {
         createChannel()
+        (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(
+            object : ActivityLifecycleCallbacks {
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+                override fun onActivityStarted(activity: Activity) = Unit
+                override fun onActivityResumed(activity: Activity) {
+                    uiResumed = true
+                }
+                override fun onActivityPaused(activity: Activity) {
+                    uiResumed = false
+                }
+                override fun onActivityStopped(activity: Activity) = Unit
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+                override fun onActivityDestroyed(activity: Activity) = Unit
+            },
+        )
     }
 
     /**
-     * Returns false when the notification could not be posted (permission
-     * denied or channel off); the caller keeps an in-app prompt in that case.
+     * Returns whether the user has a visible way to answer: the in-app dialog
+     * while the UI is resumed, or the notification otherwise. False means
+     * neither is available, so the caller should fail fast.
      */
     fun showIncoming(request: IncomingFileRequest): Boolean {
+        // The in-app prompt is already on screen; a heads-up notification on
+        // top of it is redundant (and was reported as showing both at once).
+        if (uiResumed) return true
+
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

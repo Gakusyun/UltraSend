@@ -188,11 +188,11 @@ class TransferManager(
         }
         val responder = CompletableDeferred<Set<String>?>()
         _incoming.value = IncomingPrompt(request, responder)
-        val notified = notifier.showIncoming(request)
+        val promptVisible = notifier.showIncoming(request)
         val decision = try {
-            // Without a notification the only signal is the in-app prompt, so
-            // fail fast instead of leaving the sender hanging for two minutes.
-            withTimeoutOrNull(if (notified) INCOMING_TIMEOUT_MS else INCOMING_TIMEOUT_NO_NOTIF_MS) {
+            // Without a visible prompt (neither dialog nor notification) the
+            // sender would otherwise hang for two minutes with no way to answer.
+            withTimeoutOrNull(if (promptVisible) INCOMING_TIMEOUT_MS else INCOMING_TIMEOUT_NO_NOTIF_MS) {
                 responder.await()
             }
         } finally {

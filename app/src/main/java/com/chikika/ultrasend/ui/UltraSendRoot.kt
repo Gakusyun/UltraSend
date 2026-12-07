@@ -12,7 +12,6 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -41,11 +40,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -121,9 +122,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -304,10 +307,8 @@ fun UltraSendRoot() {
                     deviceModel = deviceModel,
                     deviceType = deviceType,
                     onBack = { showSettings = false },
-                    onSaveDevice = { name, model ->
-                        container.settings.setAlias(name)
-                        container.settings.setDeviceModel(model)
-                    },
+                    onAliasChange = container.settings::setAlias,
+                    onModelChange = container.settings::setDeviceModel,
                     onDeviceTypeChange = container.settings::setDeviceType,
                     onLanguageChange = { tag ->
                         container.settings.setLanguage(tag)
@@ -320,17 +321,7 @@ fun UltraSendRoot() {
                         if (enabled) container.settings.enablePin() else container.settings.disablePin()
                     },
                     onQuickSaveChange = container.settings::setQuickSave,
-                    onToggleService = { running ->
-                        container.setServiceEnabled(running)
-                        if (running) {
-                            ContextCompat.startForegroundService(
-                                context,
-                                Intent(context, com.chikika.ultrasend.service.UltraSendService::class.java),
-                            )
-                        } else {
-                            context.stopService(Intent(context, com.chikika.ultrasend.service.UltraSendService::class.java))
-                        }
-                    },
+                    onToggleService = container::setServiceEnabled,
                 )
             }
             Screen.History -> {
@@ -820,12 +811,18 @@ private fun StatusCard(alias: String, serverState: ServerState) {
         if (serverState.addresses.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
             Text(
-                serverState.addresses.joinToString("  ·  ") { "$it:${serverState.port}" },
-                style = MaterialTheme.typography.bodySmall,
+                serverState.addresses.joinToString("  ") { addressSuffix(it) },
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp),
                 color = colors.onPrimaryContainer,
             )
         }
     }
+}
+
+/** LocalSend-style short address: only the last segment, e.g. #9 #80 #6. */
+private fun addressSuffix(address: String): String {
+    val delimiter = if ('.' in address) '.' else ':'
+    return "#" + address.substringAfterLast(delimiter, address).take(4)
 }
 
 @Composable
@@ -960,6 +957,7 @@ private fun DeviceRow(
     onClick: () -> Unit,
 ) {
     Surface(
+        onClick = onClick,
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier.fillMaxWidth(),
@@ -968,7 +966,6 @@ private fun DeviceRow(
             Row(
                 Modifier
                     .weight(1f)
-                    .clickable(onClick = onClick)
                     .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1533,7 +1530,8 @@ private fun SettingsScreen(
     deviceModel: String,
     deviceType: String,
     onBack: () -> Unit,
-    onSaveDevice: (alias: String, model: String) -> Unit,
+    onAliasChange: (String) -> Unit,
+    onModelChange: (String) -> Unit,
     onDeviceTypeChange: (String) -> Unit,
     onTogglePin: (Boolean) -> Unit,
     onQuickSaveChange: (Boolean) -> Unit,
@@ -1549,6 +1547,7 @@ private fun SettingsScreen(
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
 
     Scaffold(
         topBar = {
@@ -1567,6 +1566,9 @@ private fun SettingsScreen(
             Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { focusManager.clearFocus() })
+                }
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -1577,18 +1579,19 @@ private fun SettingsScreen(
                     onValueChange = { aliasDraft = it },
                     label = { Text(stringResource(R.string.settings_device_name)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (!it.isFocused) onAliasChange(aliasDraft) },
                 )
                 OutlinedTextField(
                     value = modelDraft,
                     onValueChange = { modelDraft = it },
                     label = { Text(stringResource(R.string.settings_device_model)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { if (!it.isFocused) onModelChange(modelDraft) },
                 )
-                OutlinedButton(onClick = { onSaveDevice(aliasDraft, modelDraft) }) {
-                    Text(stringResource(R.string.action_save_name))
-                }
                 SettingsChoiceRow(
                     label = stringResource(R.string.settings_device_type),
                     options = listOf(

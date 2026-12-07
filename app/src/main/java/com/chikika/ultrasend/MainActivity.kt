@@ -44,9 +44,6 @@ class MainActivity : ComponentActivity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
         }
-        if (settings.serviceEnabled.value) {
-            startForegroundService(Intent(this, com.chikika.ultrasend.service.UltraSendService::class.java))
-        }
         if (savedInstanceState == null) handleSharedIntent(intent)
 
         setContent {
@@ -74,6 +71,23 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         applyFullScreenIncoming(intent)
         handleSharedIntent(intent)
+    }
+
+    /**
+     * The foreground service exists only to keep the listener alive when the
+     * UI is not visible. While the app is resumed it would just add a redundant
+     * notification, so stop it here and restart it on [onStop].
+     */
+    override fun onResume() {
+        super.onResume()
+        stopService(Intent(this, com.chikika.ultrasend.service.UltraSendService::class.java))
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isFinishing && !isChangingConfigurations && UltraSendApp.container(this).settings.serviceEnabled.value) {
+            startForegroundService(Intent(this, com.chikika.ultrasend.service.UltraSendService::class.java))
+        }
     }
 
     /** Let an incoming-transfer full-screen intent show over the lock screen. */
