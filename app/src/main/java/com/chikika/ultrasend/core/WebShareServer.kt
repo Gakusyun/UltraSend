@@ -167,6 +167,7 @@ class WebShareServer(
             }
             try {
                 socket.soTimeout = 30_000
+                val clientIp = socket.inetAddress.hostAddress.orEmpty()
                 val input = BufferedInputStream(socket.getInputStream())
                 val output = socket.getOutputStream()
                 val requestLine = readLine(input) ?: return
@@ -216,7 +217,7 @@ class WebShareServer(
                         val submitted = pairCode ?: ""
                         when {
                             submitted == code -> respondRedirect(output, "/", cookie)
-                            attempts.merge(clientId, 1, Int::plus)!! > MAX_ATTEMPTS ->
+                            attempts.merge(clientIp, 1, Int::plus)!! > MAX_ATTEMPTS ->
                                 respondHtml(output, 429, pairingHtml(clientId, null, true), cookie)
                             else -> respondHtml(
                                 output,
@@ -265,9 +266,15 @@ class WebShareServer(
     /** Sliding one-minute window per address. */
     private fun allow(address: String): Boolean {
         val now = System.currentTimeMillis()
+        if (requestWindows.size > MAX_TRACKED_ADDRESSES) {
+            requestWindows.entries.removeIf { (_, window) ->
+                synchronized(window) { now - window[0] > RATE_WINDOW_MS }
+            }
+            attempts.keys.removeIf { it !in requestWindows }
+        }
         val window = requestWindows.computeIfAbsent(address) { LongArray(2) }
         synchronized(window) {
-            if (now - window[0] > 60_000) {
+            if (now - window[0] > RATE_WINDOW_MS) {
                 window[0] = now
                 window[1] = 1
                 return true
@@ -409,6 +416,8 @@ class WebShareServer(
         private const val FIRST_PORT = 53318
         private const val MAX_ATTEMPTS = 20
         private const val MAX_REQUESTS_PER_MINUTE = 60
+        private const val RATE_WINDOW_MS = 60_000L
+        private const val MAX_TRACKED_ADDRESSES = 512
         private const val TTL_MS = 10 * 60_000L
     }
 }

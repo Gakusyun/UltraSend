@@ -543,12 +543,9 @@ class LocalSendServer(
         if (ended) {
             delegate.onSessionEnd(sessionId)
         } else {
-            sessionLock.withLock {
-                if (active == null && pendingSessionId == null) {
-                    // Not ours: likely an outgoing transfer cancelled by the peer.
-                    delegate.onCancelReceived(sessionId)
-                }
-            }
+            val notOurs = sessionLock.withLock { active == null && pendingSessionId == null }
+            // Not ours: likely an outgoing transfer cancelled by the peer.
+            if (notOurs) delegate.onCancelReceived(sessionId)
         }
         respondEmpty(output, 200)
     }

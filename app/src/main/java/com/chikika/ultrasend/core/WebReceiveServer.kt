@@ -177,9 +177,15 @@ class WebReceiveServer(
 
     private fun allow(address: String): Boolean {
         val now = System.currentTimeMillis()
+        if (requestWindows.size > MAX_TRACKED_ADDRESSES) {
+            requestWindows.entries.removeIf { (_, window) ->
+                synchronized(window) { now - window[0] > RATE_WINDOW_MS }
+            }
+            attempts.keys.removeIf { it !in requestWindows }
+        }
         val window = requestWindows.computeIfAbsent(address) { LongArray(2) }
         synchronized(window) {
-            if (now - window[0] > 60_000) {
+            if (now - window[0] > RATE_WINDOW_MS) {
                 window[0] = now
                 window[1] = 1
                 return true
@@ -198,6 +204,7 @@ class WebReceiveServer(
             }
             try {
                 socket.soTimeout = 60_000
+                val clientIp = socket.inetAddress.hostAddress.orEmpty()
                 val input = BufferedInputStream(socket.getInputStream())
                 val output = socket.getOutputStream()
                 val requestLine = readLine(input) ?: return
@@ -240,7 +247,7 @@ class WebReceiveServer(
                     }
                     method == "GET" && path == "/pin" -> {
                         val submitted = query["pin"].orEmpty()
-                        val tooMany = attempts.merge(clientId, 1, Int::plus)!! > MAX_ATTEMPTS
+                        val tooMany = attempts.merge(clientIp, 1, Int::plus)!! > MAX_ATTEMPTS
                         when {
                             tooMany -> respondHtml(output, 429, pinHtml(context.getString(R.string.web_receive_too_many)), cookie)
                             submitted == pin -> respondRedirect(output, "/", cookie)
@@ -538,6 +545,8 @@ class WebReceiveServer(
         private const val FIRST_PORT = 53360
         private const val MAX_ATTEMPTS = 20
         private const val MAX_REQUESTS_PER_MINUTE = 60
+        private const val RATE_WINDOW_MS = 60_000L
+        private const val MAX_TRACKED_ADDRESSES = 512
         private const val TTL_MS = 10 * 60_000L
         private const val PROGRESS_STEP = 256L * 1024
         private const val MAX_UPLOAD_BYTES = 4L * 1024 * 1024 * 1024

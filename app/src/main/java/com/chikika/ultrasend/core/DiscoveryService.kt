@@ -135,10 +135,12 @@ class DiscoveryService(
 
     private fun registerPeer(host: String, message: MulticastMessageDto) {
         val now = System.currentTimeMillis()
+        // Debounce by the packet's source address, not the self-reported
+        // fingerprint, so a spoofed announcement cannot suppress a real peer.
         synchronized(lastRegister) {
-            val last = lastRegister[message.fingerprint] ?: 0
+            val last = lastRegister[host] ?: 0
             if (now - last < REGISTER_DEBOUNCE_MS) return
-            lastRegister[message.fingerprint] = now
+            lastRegister[host] = now
         }
         scope.launch {
             val result = client.register(host, message.port, message.protocol, localInfo()) ?: return@launch
