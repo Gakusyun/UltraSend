@@ -813,7 +813,7 @@ private fun StatusCard(alias: String, serverState: ServerState) {
             Spacer(Modifier.height(14.dp))
             Text(
                 serverState.addresses.joinToString("  ") { addressSuffix(it) },
-                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp),
+                style = MaterialTheme.typography.headlineMedium,
                 color = colors.onPrimaryContainer,
             )
         }
@@ -1868,7 +1868,7 @@ private fun SettingsChoiceRow(
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp),
                                     )
-                                    Spacer(Modifier.width(6.dp))
+                                    Spacer(Modifier.width(8.dp))
                                 }
                             }
                             Text(text, maxLines = 1)
