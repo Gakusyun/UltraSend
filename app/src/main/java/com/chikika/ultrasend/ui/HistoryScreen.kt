@@ -29,6 +29,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -181,13 +183,9 @@ internal fun HistoryScreen(
 
 @Composable
 private fun HistoryRow(entry: HistoryEntry, time: String, onClick: () -> Unit) {
-    Surface(
+    ListItem(
         onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        leadingContent = {
             Surface(
                 shape = CircleShape,
                 color = if (entry.isSend) {
@@ -208,21 +206,23 @@ private fun HistoryRow(entry: HistoryEntry, time: String, onClick: () -> Unit) {
                     },
                 )
             }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    entry.peerName,
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    pluralStringResource(R.plurals.history_file_count, entry.files.size, entry.files.size) +
-                        " · " + formatBytes(entry.totalBytes),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        },
+        content = {
+            Text(
+                entry.peerName,
+                style = MaterialTheme.typography.titleSmallEmphasized,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        supportingContent = {
+            Text(
+                pluralStringResource(R.plurals.history_file_count, entry.files.size, entry.files.size) +
+                    " · " + formatBytes(entry.totalBytes),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        },
+        trailingContent = {
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     time,
@@ -239,8 +239,11 @@ private fun HistoryRow(entry: HistoryEntry, time: String, onClick: () -> Unit) {
                     },
                 )
             }
-        }
-    }
+        },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shapes = ListItemDefaults.shapes(shape = MaterialTheme.shapes.large),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

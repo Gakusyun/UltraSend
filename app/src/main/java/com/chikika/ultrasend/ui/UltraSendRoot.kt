@@ -19,7 +19,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,6 +82,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -784,35 +785,35 @@ private fun HomeHeader(
 @Composable
 private fun StatusCard(alias: String, serverState: ServerState) {
     val colors = MaterialTheme.colorScheme
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.extraLargeIncreased)
-            .background(colors.primaryContainer)
-            .padding(horizontal = 24.dp, vertical = 20.dp)
+    Card(
+        shape = MaterialTheme.shapes.extraLargeIncreased,
+        colors = CardDefaults.cardColors(containerColor = colors.primaryContainer),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Text(
-            alias,
-            style = MaterialTheme.typography.headlineLarge,
-            color = colors.onPrimaryContainer,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            if (serverState.running) {
-                stringResource(R.string.status_ready)
-            } else {
-                stringResource(R.string.status_offline)
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onPrimaryContainer,
-        )
-        if (serverState.addresses.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
+        Column(Modifier.padding(horizontal = 24.dp, vertical = 20.dp)) {
             Text(
-                serverState.addresses.joinToString("  ") { addressSuffix(it) },
-                style = MaterialTheme.typography.headlineMedium,
+                alias,
+                style = MaterialTheme.typography.headlineLarge,
                 color = colors.onPrimaryContainer,
             )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                if (serverState.running) {
+                    stringResource(R.string.status_ready)
+                } else {
+                    stringResource(R.string.status_offline)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onPrimaryContainer,
+            )
+            if (serverState.addresses.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    serverState.addresses.joinToString("  ") { addressSuffix(it) },
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.onPrimaryContainer,
+                )
+            }
         }
     }
 }
@@ -825,37 +826,42 @@ private fun addressSuffix(address: String): String {
 
 @Composable
 private fun WebShareBanner(webShare: WebShareState, onClick: () -> Unit) {
-    Surface(
+    ListItem(
         onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        leadingContent = {
             Icon(
                 Icons.Rounded.Public,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onTertiaryContainer,
             )
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(R.string.web_share_banner),
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                )
-                Text(
-                    pluralStringResource(R.plurals.web_share_file_count, webShare.fileCount, webShare.fileCount),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                )
-            }
+        },
+        content = {
+            Text(
+                stringResource(R.string.web_share_banner),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+            )
+        },
+        supportingContent = {
+            Text(
+                pluralStringResource(R.plurals.web_share_file_count, webShare.fileCount, webShare.fileCount),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        },
+        trailingContent = {
             Text(
                 stringResource(R.string.web_share_banner_desc),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
-        }
-    }
+        },
+        colors = ListItemDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            supportingContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            trailingContentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        ),
+        shapes = ListItemDefaults.shapes(shape = MaterialTheme.shapes.large),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -961,54 +967,48 @@ private fun DeviceRow(
     onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
 ) {
-    Surface(
+    ListItem(
         onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier
-                    .weight(1f)
-                    .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                DeviceAvatar(peer)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        peer.alias,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "${peer.deviceModel ?: stringResource(R.string.unknown_device)} · ${peer.host}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+        leadingContent = { DeviceAvatar(peer) },
+        content = {
+            Text(
+                peer.alias,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        supportingContent = {
+            Text(
+                "${peer.deviceModel ?: stringResource(R.string.unknown_device)} · ${peer.host}",
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                        contentDescription = stringResource(
+                            if (favorite) R.string.action_unfavorite else R.string.action_favorite
+                        ),
+                        tint = if (favorite) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
-            IconButton(onClick = onToggleFavorite) {
                 Icon(
-                    if (favorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                    contentDescription = stringResource(
-                        if (favorite) R.string.action_unfavorite else R.string.action_favorite
-                    ),
-                    tint = if (favorite) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    Icons.AutoMirrored.Rounded.Send,
+                    contentDescription = stringResource(R.string.action_send),
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             }
-            Icon(
-                Icons.AutoMirrored.Rounded.Send,
-                contentDescription = stringResource(R.string.action_send),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        }
-    }
+        },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shapes = ListItemDefaults.shapes(shape = MaterialTheme.shapes.large),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -1316,45 +1316,47 @@ private fun PeerSheet(
         peers.sortedWith(
             compareByDescending<PeerDevice> { it.fingerprint.uppercase() in favorites }.thenBy { it.alias.lowercase() }
         ).forEach { peer ->
-            Surface(
+            val isFavorite = peer.fingerprint.uppercase() in favorites
+            ListItem(
                 onClick = { if (hasFiles) onPeer(peer) },
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                leadingContent = { DeviceAvatar(peer) },
+                content = {
+                    Text(peer.alias, style = MaterialTheme.typography.titleMedium)
+                },
+                supportingContent = {
+                    Text(
+                        peer.deviceModel ?: stringResource(R.string.unknown_device),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                },
+                trailingContent = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { onToggleFavorite(peer) }) {
+                            Icon(
+                                if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                contentDescription = stringResource(
+                                    if (isFavorite) R.string.action_unfavorite else R.string.action_favorite
+                                ),
+                                tint = if (isFavorite) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                shapes = ListItemDefaults.shapes(shape = MaterialTheme.shapes.large),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp),
-            ) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DeviceAvatar(peer)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(peer.alias, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            peer.deviceModel ?: stringResource(R.string.unknown_device),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = { onToggleFavorite(peer) }) {
-                        Icon(
-                            if (peer.fingerprint.uppercase() in favorites) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                            contentDescription = stringResource(
-                                if (peer.fingerprint.uppercase() in favorites) {
-                                    R.string.action_unfavorite
-                                } else {
-                                    R.string.action_favorite
-                                }
-                            ),
-                            tint = if (peer.fingerprint.uppercase() in favorites) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                    Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                }
-            }
+            )
         }
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
         Surface(
@@ -1659,13 +1661,15 @@ private fun SettingsScreen(
                     selected = themeMode,
                     onSelect = onThemeModeChange,
                 )
-                HorizontalDivider()
-                SettingsSwitchRow(
-                    title = stringResource(R.string.settings_oled),
-                    description = stringResource(R.string.settings_oled_desc),
-                    checked = oled,
-                    onCheckedChange = onOledChange,
-                )
+                if (themeMode != "light") {
+                    HorizontalDivider()
+                    SettingsSwitchRow(
+                        title = stringResource(R.string.settings_oled),
+                        description = stringResource(R.string.settings_oled_desc),
+                        checked = oled,
+                        onCheckedChange = onOledChange,
+                    )
+                }
             }
 
             SettingsCard(title = stringResource(R.string.settings_language)) {

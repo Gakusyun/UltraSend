@@ -28,6 +28,8 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -67,13 +69,9 @@ internal fun WebReceiveCard(active: Boolean, onClick: () -> Unit) {
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    Surface(
+    ListItem(
         onClick = onClick,
-        shape = MaterialTheme.shapes.large,
-        color = container,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        leadingContent = {
             Surface(
                 color = if (active) {
                     MaterialTheme.colorScheme.primary
@@ -90,21 +88,27 @@ internal fun WebReceiveCard(active: Boolean, onClick: () -> Unit) {
                     modifier = Modifier.padding(9.dp),
                 )
             }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    stringResource(if (active) R.string.web_receive_banner else R.string.web_receive_entry),
-                    style = MaterialTheme.typography.titleSmallEmphasized,
-                    color = content,
-                )
-                Text(
-                    stringResource(if (active) R.string.web_receive_banner_desc else R.string.web_receive_entry_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = content,
-                )
-            }
-        }
-    }
+        },
+        content = {
+            Text(
+                stringResource(if (active) R.string.web_receive_banner else R.string.web_receive_entry),
+                style = MaterialTheme.typography.titleSmallEmphasized,
+            )
+        },
+        supportingContent = {
+            Text(
+                stringResource(if (active) R.string.web_receive_banner_desc else R.string.web_receive_entry_desc),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        },
+        colors = ListItemDefaults.colors(
+            containerColor = container,
+            contentColor = content,
+            supportingContentColor = content,
+        ),
+        shapes = ListItemDefaults.shapes(shape = MaterialTheme.shapes.large),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** Bottom-sheet content for the receive link: idle until the user starts it. */
