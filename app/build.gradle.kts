@@ -13,16 +13,22 @@ val keystoreProperties = Properties().apply {
     }
 }
 
-// Bumped on every Gradle invocation so the installed build always carries a
-// fresh code/name. Keep this file in git; it is the source of truth.
+// Bump only when producing an installable build, so IDE sync and plain Gradle
+// tasks do not inflate the version code. Keep this file in git.
 val versionFile = rootProject.file("version.properties")
 val versionProperties = Properties().apply {
     if (versionFile.exists()) versionFile.inputStream().use { load(it) }
 }
-val versionCodeValue = (versionProperties.getProperty("VERSION_CODE") ?: "0").toInt() + 1
+val isInstallableBuild = gradle.startParameter.taskNames.any { task ->
+    task.contains("assemble", ignoreCase = true) || task.contains("install", ignoreCase = true)
+}
+val versionCodeValue = (versionProperties.getProperty("VERSION_CODE") ?: "0").toInt() +
+    if (isInstallableBuild) 1 else 0
 val versionNameValue = "${versionProperties.getProperty("VERSION_NAME") ?: "0.1.0"} ($versionCodeValue)"
-versionProperties.setProperty("VERSION_CODE", versionCodeValue.toString())
-versionFile.outputStream().use { versionProperties.store(it, "Auto-bumped on build") }
+if (isInstallableBuild) {
+    versionProperties.setProperty("VERSION_CODE", versionCodeValue.toString())
+    versionFile.outputStream().use { versionProperties.store(it, "Auto-bumped on build") }
+}
 
 android {
     namespace = "com.chikika.ultrasend"
