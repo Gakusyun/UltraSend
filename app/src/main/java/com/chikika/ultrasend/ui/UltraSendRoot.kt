@@ -49,6 +49,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -1809,7 +1810,27 @@ private fun SettingsChoiceRow(
                     selected = selected == key,
                     onClick = { onSelect(key) },
                     shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                    label = { Text(text, maxLines = 1) },
+                    // Place the check and label together so the selected item
+                    // stays centred like the unselected ones.
+                    icon = {},
+                    label = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            if (selected == key) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(4.dp))
+                            } else {
+                                Spacer(Modifier.width(20.dp))
+                            }
+                            Text(text, maxLines = 1)
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                 )
             }
