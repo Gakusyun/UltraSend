@@ -1815,6 +1815,7 @@ private fun SettingsChoiceRow(
                     icon = {},
                     label = {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                         ) {
@@ -1825,8 +1826,6 @@ private fun SettingsChoiceRow(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(Modifier.width(4.dp))
-                            } else {
-                                Spacer(Modifier.width(20.dp))
                             }
                             Text(text, maxLines = 1)
                         }
