@@ -444,7 +444,9 @@ class TransferManager(
                     return
                 }
                 PrepareResult.NoContent -> {
-                    updateSession(transferId) { it.copy(status = TransferStatus.COMPLETED) }
+                    updateSession(transferId) {
+                        it.copy(status = TransferStatus.DECLINED, error = TransferError.NO_FILES)
+                    }
                     return
                 }
                 is PrepareResult.Accepted -> {
@@ -463,32 +465,43 @@ class TransferManager(
         accepted: PrepareResult.Accepted,
     ) {
         sendSessions[accepted.sessionId] = transferId
-        updateSession(transferId) { it.copy(status = TransferStatus.ACTIVE, sessionId = accepted.sessionId) }
-        for ((index, file) in files.withIndex()) {
-            val token = accepted.tokens[file.id] ?: continue
-            val input = runCatching { resolver.openInputStream(uris[index]) }.getOrNull()
+        // The receiver may accept only a subset; keep files and URIs paired
+        // and drop the rest so the UI does not report them as transferred.
+        val pairs = uris.zip(files).filter { (_, file) -> accepted.tokens.containsKey(file.id) }
+        updateSession(transferId) {
+            it.copy(
+                status = TransferStatus.ACTIVE,
+                sessionId = accepted.sessionId,
+                files = pairs.map { (_, file) -> file },
+            )
+        }
+        for ((uri, file) in pairs) {
+            val token = accepted.tokens.getValue(file.id)
+            val input = runCatching { resolver.openInputStream(uri) }.getOrNull()
             if (input == null) {
                 updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.FAILED) }
                 continue
             }
             updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.ACTIVE, progress = 0) }
-            val upload = client.upload(
-                peer = peer,
-                sessionId = accepted.sessionId,
-                fileId = file.id,
-                token = token,
-                input = input,
-                contentLength = file.size,
-                fileName = file.name,
-            ) { copied ->
-                updateFile(transferId, file.id) { current ->
-                    if (copied - current.progress >= PROGRESS_STEP || copied >= current.size) {
-                        current.copy(progress = copied)
-                    } else current
+            val upload = input.use { stream ->
+                client.upload(
+                    peer = peer,
+                    sessionId = accepted.sessionId,
+                    fileId = file.id,
+                    token = token,
+                    input = stream,
+                    contentLength = file.size,
+                    fileName = file.name,
+                ) { copied ->
+                    updateFile(transferId, file.id) { current ->
+                        if (copied - current.progress >= PROGRESS_STEP || copied >= current.size) {
+                            current.copy(progress = copied)
+                        } else current
+                    }
+                    val totalDone = _transfers.value.firstOrNull { it.id == transferId }
+                        ?.files?.sumOf { it.progress } ?: copied
+                    trackSpeed(transferId, totalDone)
                 }
-                val totalDone = _transfers.value.firstOrNull { it.id == transferId }
-                    ?.files?.sumOf { it.progress } ?: copied
-                trackSpeed(transferId, totalDone)
             }
             when (upload) {
                 UploadResult.Success -> updateFile(transferId, file.id) {

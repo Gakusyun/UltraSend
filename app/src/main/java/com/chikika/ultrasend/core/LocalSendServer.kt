@@ -280,7 +280,7 @@ class LocalSendServer(
             }
 
             head.method == "POST" && path == PREFIX + "upload" -> {
-                handleUpload(output, input, head, remoteIp, query)
+                handleUpload(output, input, head, remoteIp, fingerprint, query)
             }
 
             head.method == "POST" && path == PREFIX + "cancel" -> {
@@ -384,6 +384,7 @@ class LocalSendServer(
                 active = UploadSession(
                     id = sessionId,
                     senderIp = remoteIp,
+                    senderFingerprint = fingerprint?.uppercase(),
                     files = sessionFiles,
                     tokens = tokens,
                     remaining = tokens.keys.toMutableSet(),
@@ -400,6 +401,7 @@ class LocalSendServer(
         input: InputStream,
         head: RequestHead,
         remoteIp: String,
+        fingerprint: String?,
         query: Map<String, String>,
     ) {
         val sessionId = query["sessionId"]
@@ -416,6 +418,13 @@ class LocalSendServer(
             return
         }
         if (session.cancelled) {
+            respondEmpty(output, 403)
+            return
+        }
+        // Only the peer that negotiated the session may upload its files.
+        if (session.senderFingerprint != null &&
+            !session.senderFingerprint.equals(fingerprint, ignoreCase = true)
+        ) {
             respondEmpty(output, 403)
             return
         }
@@ -819,6 +828,7 @@ private class PinAttempts {
 private class UploadSession(
     val id: String,
     val senderIp: String,
+    val senderFingerprint: String?,
     val files: Map<String, FileDto>,
     val tokens: Map<String, String>,
     val remaining: MutableSet<String>,
