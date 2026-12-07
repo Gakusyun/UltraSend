@@ -394,6 +394,7 @@ class AppContainer(context: Context) {
                 onExpired = {
                     _webReceive.value = null
                     _browserUploadPending.value = emptyList()
+                    settings.refreshPin()
                 },
             )
             try {
@@ -431,6 +432,7 @@ class AppContainer(context: Context) {
         webReceiveServer = null
         _webReceive.value = null
         _browserUploadPending.value = emptyList()
+        settings.refreshPin()
     }
 
     private fun onPeer(peer: PeerDevice) {

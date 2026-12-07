@@ -642,7 +642,6 @@ class TransferManager(
                 error = if (success) null else TransferError.TRANSFER_FAILED,
             )
         }
-        if (success) settings.refreshPin()
         return success
     }
 

@@ -349,9 +349,8 @@ class WebReceiveServer(
             Log.i(TAG, "browser upload ${if (ok) "ok" else "failed"}: $name ($read/$length) from $clientId")
         }
         if (complete) {
-            // The PIN guards a single upload; force a fresh code next time.
-            authorized.clear()
-            attempts.clear()
+            // The PIN unlocks this receive session (the server lives 10 min),
+            // so every file of a multi-file drop stays authorized.
             respondJson(output, "{\"ok\":true,\"id\":\"$id\"}")
         } else {
             respondJson(output, "{\"ok\":false,\"error\":\"incomplete\"}", status = 500)
