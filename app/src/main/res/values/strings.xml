@@ -75,7 +75,7 @@
     <string name="settings_title">Settings</string>
     <string name="settings_device">Device info</string>
     <string name="settings_device_name">Device name</string>
-    <string name="settings_version">%1$s · v%2$s</string>
+    <string name="settings_version">%1$s · %2$s</string>
     <string name="settings_fingerprint">Certificate fingerprint</string>
     <string name="settings_pin_title">Receive PIN</string>
     <string name="settings_pin_desc">Generates a one-time PIN for the next receive. Senders must enter it before sending.</string>
