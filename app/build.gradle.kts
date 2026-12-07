@@ -13,21 +13,33 @@ val keystoreProperties = Properties().apply {
     }
 }
 
-// Bump only when producing an installable build, so IDE sync and plain Gradle
-// tasks do not inflate the version code. Keep this file in git.
+// The version code bumps only on installable builds and is committed with the
+// repo. The version name is the current commit hash, so every build is traceable
+// to the exact source it came from.
 val versionFile = rootProject.file("version.properties")
-val versionProperties = Properties().apply {
+val versionCodeValue = with(Properties()) {
     if (versionFile.exists()) versionFile.inputStream().use { load(it) }
-}
-val isInstallableBuild = gradle.startParameter.taskNames.any { task ->
-    task.contains("assemble", ignoreCase = true) || task.contains("install", ignoreCase = true)
-}
-val versionCodeValue = (versionProperties.getProperty("VERSION_CODE") ?: "0").toInt() +
-    if (isInstallableBuild) 1 else 0
-val versionNameValue = "${versionProperties.getProperty("VERSION_NAME") ?: "0.1.0"} ($versionCodeValue)"
-if (isInstallableBuild) {
-    versionProperties.setProperty("VERSION_CODE", versionCodeValue.toString())
-    versionFile.outputStream().use { versionProperties.store(it, "Auto-bumped on build") }
+    (getProperty("VERSION_CODE") ?: "0").toInt()
+} + if (gradle.startParameter.taskNames.any { task ->
+        task.contains("assemble", ignoreCase = true) || task.contains("install", ignoreCase = true)
+    }) 1 else 0
+
+val versionNameValue = runCatching {
+    val process = ProcessBuilder("git", "rev-parse", "--short", "HEAD")
+        .directory(rootProject.rootDir)
+        .redirectErrorStream(true)
+        .start()
+    val hash = process.inputStream.bufferedReader().use { it.readLine() }?.trim()
+    process.waitFor()
+    hash.takeIf { !it.isNullOrBlank() }
+}.getOrNull() ?: "unknown"
+
+if (gradle.startParameter.taskNames.any { task ->
+        task.contains("assemble", ignoreCase = true) || task.contains("install", ignoreCase = true)
+    }) {
+    // Plain write: Properties.store() would add a timestamp comment, which
+    // would make the file change on every build even when the code did not.
+    versionFile.writeText("VERSION_CODE=$versionCodeValue\n")
 }
 
 android {
