@@ -257,10 +257,15 @@ class WebReceiveServer(
                     method == "GET" && path == "/received" -> respondJson(output, receivedJson(clientId), cookie)
                     method == "POST" && path == "/upload" -> {
                         if (!unlocked) {
-                            respondEmpty(output, 401)
+                            respondJson(
+                                output,
+                                "{\"ok\":false,\"error\":\"unauthorized\"}",
+                                cookie,
+                                status = 401,
+                            )
                             return
                         }
-                        handleUpload(output, input, headers, query, clientId)
+                        handleUpload(output, input, headers, query, clientId, cookie)
                     }
                     else -> respondEmpty(output, 404)
                 }
@@ -276,30 +281,31 @@ class WebReceiveServer(
         headers: Map<String, String>,
         query: Map<String, String>,
         clientId: String,
+        cookie: String,
     ) {
         val rawName = query["name"]?.takeIf { it.isNotBlank() } ?: "file_"
         val name = sanitizeFileName(rawName)
         val mime = sanitizeMime(headers["content-type"].orEmpty())
         val length = headers["content-length"]?.toLongOrNull()
         if (length == null || length < 0) {
-            respondJson(output, "{\"ok\":false,\"error\":\"length\"}", status = 411)
+            respondJson(output, "{\"ok\":false,\"error\":\"length\"}", cookie, status = 411)
             return
         }
         if (length > MAX_UPLOAD_BYTES) {
-            respondJson(output, "{\"ok\":false,\"error\":\"size\"}", status = 413)
+            respondJson(output, "{\"ok\":false,\"error\":\"size\"}", cookie, status = 413)
             return
         }
         val available = runCatching {
             StatFs(Environment.getExternalStorageDirectory().absolutePath).availableBytes
         }.getOrDefault(Long.MAX_VALUE)
         if (length > available) {
-            respondJson(output, "{\"ok\":false,\"error\":\"storage\"}", status = 507)
+            respondJson(output, "{\"ok\":false,\"error\":\"storage\"}", cookie, status = 507)
             return
         }
         val id = UUID.randomUUID().toString()
         activeUploads.incrementAndGet()
         try {
-            handleUploadBody(output, input, name, mime, length, id, clientId, headers)
+            handleUploadBody(output, input, name, mime, length, id, clientId, headers, cookie)
         } finally {
             activeUploads.decrementAndGet()
         }
@@ -314,18 +320,19 @@ class WebReceiveServer(
         id: String,
         clientId: String,
         headers: Map<String, String>,
+        cookie: String,
     ) {
         val request = UploadRequest(id, name, length, headers["user-agent"].orEmpty())
         received[id] = ReceivedFile(id, name, length, 0, ReceivedFile.State.UPLOADING, clientId)
         val handle = sink.requestUpload(request)
         if (handle == null) {
             received[id] = received[id]!!.copy(state = ReceivedFile.State.REJECTED)
-            respondJson(output, "{\"ok\":false,\"error\":\"rejected\"}", status = 403)
+            respondJson(output, "{\"ok\":false,\"error\":\"rejected\"}", cookie, status = 403)
             return
         }
         if (!sink.open(handle, name, mime, length)) {
             received[id] = received[id]!!.copy(state = ReceivedFile.State.FAILED)
-            respondJson(output, "{\"ok\":false,\"error\":\"storage\"}", status = 507)
+            respondJson(output, "{\"ok\":false,\"error\":\"storage\"}", cookie, status = 507)
             return
         }
         var read = 0L
@@ -358,9 +365,9 @@ class WebReceiveServer(
         if (complete) {
             // The PIN unlocks this receive session (the server lives 10 min),
             // so every file of a multi-file drop stays authorized.
-            respondJson(output, "{\"ok\":true,\"id\":\"$id\"}")
+            respondJson(output, "{\"ok\":true,\"id\":\"$id\"}", cookie)
         } else {
-            respondJson(output, "{\"ok\":false,\"error\":\"incomplete\"}", status = 500)
+            respondJson(output, "{\"ok\":false,\"error\":\"incomplete\"}", cookie, status = 500)
         }
     }
 
