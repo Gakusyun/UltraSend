@@ -75,7 +75,7 @@
     <string name="settings_title">设置</string>
     <string name="settings_device">设备信息</string>
     <string name="settings_device_name">设备名称</string>
-    <string name="settings_version">%1$s · %2$s</string>
+    <string name="settings_version">%1$s · %2$s (%3$d)</string>
     <string name="settings_fingerprint">证书指纹</string>
     <string name="settings_pin_title">接收 PIN</string>
     <string name="settings_pin_desc">为下一次接收生成一次性 PIN，发送方需要输入后才能发送。</string>

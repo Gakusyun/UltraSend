@@ -1692,7 +1692,12 @@ private fun SettingsScreen(
 
             SettingsCard(title = stringResource(R.string.settings_about)) {
                 Text(
-                    stringResource(R.string.settings_version, context.packageName, BuildConfig.VERSION_NAME),
+                    stringResource(
+                        R.string.settings_version,
+                        context.packageName,
+                        BuildConfig.VERSION_NAME,
+                        BuildConfig.VERSION_CODE,
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
