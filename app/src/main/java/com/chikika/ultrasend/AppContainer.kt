@@ -145,7 +145,7 @@ class AppContainer(context: Context) {
         download = false,
     )
 
-    /** Loads the identity off the main thread even when the listener is off. */
+    /** Loads the identity off the main thread. Called only when the service is on. */
     fun prepareIdentity() {
         scope.launch { _fingerprint.value = identity.fingerprint }
     }
@@ -155,6 +155,8 @@ class AppContainer(context: Context) {
             if (started) return
             started = true
         }
+        // Loading identity here means it is only paid for when the service is on.
+        prepareIdentity()
         // Serialise start/stop on one lock so a fast toggle cannot apply them
         // out of order (stop landing after the new start and closing its socket).
         scope.launch {
@@ -225,7 +227,12 @@ class AppContainer(context: Context) {
     /** Applies the settings toggle and persists it so a restart honours it. */
     fun setServiceEnabled(enabled: Boolean) {
         settings.setServiceEnabled(enabled)
-        if (enabled) start() else stop()
+        if (enabled) {
+            start()
+        } else {
+            stop()
+            _fingerprint.value = ""
+        }
     }
 
     /** Adds a device by IP, bypassing multicast discovery. */

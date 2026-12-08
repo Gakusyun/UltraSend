@@ -4,6 +4,7 @@ package com.chikika.ultrasend.ui
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.PowerOff
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -188,7 +190,7 @@ internal fun HomeScreen(
             }
 
             if (peers.isEmpty()) {
-                item { EmptyDevices() }
+                item { EmptyDevices(serviceRunning = serverState.running) }
             } else {
                 items(sortedPeers, key = { it.fingerprint }) { peer ->
                     DeviceRow(
@@ -351,24 +353,42 @@ private fun SectionHeader(title: String, count: Int, onRefresh: (() -> Unit)?) {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun EmptyDevices() {
+private fun EmptyDevices(serviceRunning: Boolean) {
     Column(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        LoadingIndicator(modifier = Modifier.size(56.dp))
+        // Keep the same slot in both states so the text stays at the same height.
+        Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+            if (serviceRunning) {
+                LoadingIndicator(modifier = Modifier.size(56.dp))
+            } else {
+                Icon(
+                    Icons.Rounded.PowerOff,
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         Spacer(Modifier.height(12.dp))
         Text(
-            stringResource(R.string.empty_devices_title),
+            stringResource(
+                if (serviceRunning) R.string.empty_devices_title
+                else R.string.empty_devices_service_off_title
+            ),
             style = MaterialTheme.typography.titleSmall,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            stringResource(R.string.empty_devices_hint),
+            stringResource(
+                if (serviceRunning) R.string.empty_devices_hint
+                else R.string.empty_devices_service_off_hint
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

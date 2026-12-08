@@ -61,8 +61,21 @@ class HistoryRepository(context: Context) {
     private val _entries = MutableStateFlow<List<HistoryEntry>>(emptyList())
     val entries: StateFlow<List<HistoryEntry>> = _entries.asStateFlow()
 
-    init {
-        // Reading files must not happen on the Application.onCreate thread.
+    @Volatile
+    private var loaded = false
+
+    /**
+     * Loads history from disk on first use. Called by the History screen, so a
+     * session that never opens history does not pay the read, and background
+     * restarts (which never show that screen) skip it entirely.
+     */
+    fun ensureLoaded() {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            loaded = true
+        }
+        // Reading files must not happen on the main thread.
         scope.launch {
             val disk = load()
             if (disk.isEmpty()) return@launch

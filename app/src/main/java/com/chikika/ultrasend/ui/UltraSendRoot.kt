@@ -252,6 +252,7 @@ fun UltraSendRoot() {
                 BackHandler { showHistory = false }
                 HistoryScreen(
                     entries = container.history.entries,
+                    onLoad = container.history::ensureLoaded,
                     onBack = { showHistory = false },
                     onClear = { container.history.clear() },
                     onOpenFile = ::openHistoryFile,

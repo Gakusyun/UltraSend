@@ -37,6 +37,8 @@
     <string name="section_transfers">Transfers</string>
     <string name="empty_devices_title">Searching for nearby devices</string>
     <string name="empty_devices_hint">Make sure both devices are on the same Wi-Fi and LocalSend is open</string>
+    <string name="empty_devices_service_off_title">Service is off</string>
+    <string name="empty_devices_service_off_hint">Turn on the service in settings to send or receive files</string>
     <string name="unknown_device">Unknown device</string>
 
     <string name="transfer_to">To %1$s</string>
@@ -193,8 +195,8 @@
     <string name="notif_transfer_mixed">Transferring files</string>
     <string name="notif_transfer_progress">%1$s of %2$s · %3$d%%</string>
     <string name="service_stop">Stop receiving</string>
-    <string name="settings_service">Receive service</string>
-    <string name="settings_service_desc">Listen on the network and accept files</string>
+    <string name="settings_service">Service</string>
+    <string name="settings_service_desc">Listen on the network to send and receive files</string>
 
     <string name="web_receive_start">Start receiving</string>
 

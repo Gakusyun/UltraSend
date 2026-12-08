@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
@@ -65,12 +66,14 @@ import java.util.Locale
 @Composable
 internal fun HistoryScreen(
     entries: StateFlow<List<HistoryEntry>>,
+    onLoad: () -> Unit,
     onBack: () -> Unit,
     onClear: () -> Unit,
     onOpenFile: (HistoryFile) -> Unit,
 ) {
     // Collect here rather than in UltraSendRoot: history writes happen on every
     // transfer, and only this screen needs to recompose for them.
+    LaunchedEffect(Unit) { onLoad() }
     val list by entries.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<HistoryEntry?>(null) }

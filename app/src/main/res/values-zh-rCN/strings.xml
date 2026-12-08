@@ -37,6 +37,8 @@
     <string name="section_transfers">传输记录</string>
     <string name="empty_devices_title">正在搜索附近设备</string>
     <string name="empty_devices_hint">请确保双方连接同一 Wi-Fi，且对方已打开 LocalSend</string>
+    <string name="empty_devices_service_off_title">服务已关闭</string>
+    <string name="empty_devices_service_off_hint">在设置中开启服务后即可发送和接收文件</string>
     <string name="unknown_device">未知设备</string>
 
     <string name="transfer_to">发送给 %1$s</string>
@@ -189,8 +191,8 @@
     <string name="notif_transfer_mixed">正在传输文件</string>
     <string name="notif_transfer_progress">%1$s / %2$s · %3$d%%</string>
     <string name="service_stop">停止接收</string>
-    <string name="settings_service">接收服务</string>
-    <string name="settings_service_desc">在局域网中监听并接收文件</string>
+    <string name="settings_service">服务</string>
+    <string name="settings_service_desc">在局域网中监听以发送和接收文件</string>
 
     <string name="web_receive_start">开始接收</string>
 

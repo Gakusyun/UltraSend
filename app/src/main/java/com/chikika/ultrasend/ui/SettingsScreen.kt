@@ -255,24 +255,28 @@ internal fun SettingsScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                HorizontalDivider()
-                Text(
-                    stringResource(R.string.settings_fingerprint),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                Text(
-                    fingerprint.chunked(8).joinToString(" "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = {
-                    scope.launch {
-                        clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText("UltraSend", fingerprint)))
+                // The fingerprint belongs to the TLS identity, which is only
+                // generated while the service is on. Hide it otherwise.
+                if (serverRunning) {
+                    HorizontalDivider()
+                    Text(
+                        stringResource(R.string.settings_fingerprint),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Text(
+                        fingerprint.chunked(8).joinToString(" "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = {
+                        scope.launch {
+                            clipboard.setClipEntry(ClipEntry(android.content.ClipData.newPlainText("UltraSend", fingerprint)))
+                        }
+                    }) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.action_copy_fingerprint))
                     }
-                }) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(stringResource(R.string.action_copy_fingerprint))
                 }
             }
         }
