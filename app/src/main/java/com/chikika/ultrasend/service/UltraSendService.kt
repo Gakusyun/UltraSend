@@ -13,7 +13,9 @@ import androidx.core.app.NotificationCompat
 import com.chikika.ultrasend.MainActivity
 import com.chikika.ultrasend.R
 import com.chikika.ultrasend.UltraSendApp
+import com.chikika.ultrasend.data.NotificationSupport
 import com.chikika.ultrasend.data.TransferActionReceiver
+import com.chikika.ultrasend.data.TransferLiveUpdate
 
 /**
  * Keeps the discovery server and transfers alive while the app is not in the
@@ -34,33 +36,39 @@ class UltraSendService : Service() {
             state.error?.let { getString(R.string.service_notification_error, it) }
                 ?: getString(R.string.service_notification_starting)
         }
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_ultrasend)
-            .setContentTitle(getString(R.string.app_name))
-            .setContentText(detail)
-            .setOngoing(true)
-            .setSilent(true)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(
-                PendingIntent.getActivity(
-                    this,
-                    0,
-                    Intent(this, MainActivity::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        val notification = if (NotificationSupport.supportsLiveUpdates(this)) {
+            // The coordinator owns this notification from here on: the same
+            // ID is reused for incoming, progress and completion states.
+            TransferLiveUpdate.standbyNotification(this, state).build()
+        } else {
+            NotificationCompat.Builder(this, NotificationSupport.CHANNEL_SERVICE)
+                .setSmallIcon(R.drawable.ic_stat_ultrasend)
+                .setContentTitle(getString(R.string.app_name))
+                .setContentText(detail)
+                .setOngoing(true)
+                .setSilent(true)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setContentIntent(
+                    PendingIntent.getActivity(
+                        this,
+                        0,
+                        Intent(this, MainActivity::class.java),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
                 )
-            )
-            .addAction(
-                0,
-                getString(R.string.service_stop),
-                PendingIntent.getBroadcast(
-                    this,
-                    1,
-                    Intent(this, TransferActionReceiver::class.java)
-                        .setAction(TransferActionReceiver.ACTION_STOP_SERVICE),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                ),
-            )
-            .build()
+                .addAction(
+                    0,
+                    getString(R.string.service_stop),
+                    PendingIntent.getBroadcast(
+                        this,
+                        1,
+                        Intent(this, TransferActionReceiver::class.java)
+                            .setAction(TransferActionReceiver.ACTION_STOP_SERVICE),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
+                .build()
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             // specialUse has no daily runtime cap, unlike dataSync on Android 15.
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -85,7 +93,7 @@ class UltraSendService : Service() {
     private fun createChannel() {
         val manager = getSystemService(NotificationManager::class.java)
         val channel = NotificationChannel(
-            CHANNEL_ID,
+            NotificationSupport.CHANNEL_SERVICE,
             getString(R.string.service_channel_name),
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
@@ -96,7 +104,6 @@ class UltraSendService : Service() {
     }
 
     companion object {
-        private const val CHANNEL_ID = "ultrasend_service"
         private const val NOTIFICATION_ID = 1
     }
 }

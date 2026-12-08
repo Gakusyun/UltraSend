@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="UltraSend is a local peer-to-peer file transfer app compatible with LocalSend. It can report this device's identity and receiving status, list nearby devices, send files to a nearby device, show transfer history, change the device name, and open the app. To send files, call listNearbyDevices to get the destination fingerprint, then call sendFileToPeer or sendFilesToPeer with content:// URIs. UltraSend has no storage permission: before calling, grant it read access to each URI with FLAG_GRANT_READ_URI_PERMISSION and keep the grant until the transfer finishes. Use getRecentTransfers with the returned transfer ID to check the outcome; use openApp when the user wants to continue in the app UI."
+    appfn:displayDescription="@string/app_function_display_description" />

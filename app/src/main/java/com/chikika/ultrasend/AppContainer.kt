@@ -19,6 +19,7 @@ import com.chikika.ultrasend.data.HistoryRepository
 import com.chikika.ultrasend.data.SettingsRepository
 import com.chikika.ultrasend.data.TransferDirection
 import com.chikika.ultrasend.data.TransferManager
+import com.chikika.ultrasend.data.TransferLiveUpdate
 import com.chikika.ultrasend.data.TransferNotifier
 import com.chikika.ultrasend.data.TransferStatus
 import kotlinx.coroutines.CompletableDeferred
@@ -31,6 +32,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -82,6 +84,7 @@ class AppContainer(context: Context) {
     val history = HistoryRepository(context)
     val favorites = FavoritesRepository(context)
     private val transferNotifier = TransferNotifier(appContext)
+    private val liveUpdate = TransferLiveUpdate(appContext)
     val client = PeerClient(::identity)
 
     private val _peers = MutableStateFlow<List<PeerDevice>>(emptyList())
@@ -188,7 +191,14 @@ class AppContainer(context: Context) {
         }
         if (monitorJob == null) {
             monitorJob = scope.launch {
-                transfers.transfers.collect { transferNotifier.update(it) }
+                combine(
+                    transfers.transfers,
+                    transfers.incoming,
+                    serverState,
+                ) { sessions, incoming, state ->
+                    transferNotifier.update(sessions)
+                    liveUpdate.update(sessions, incoming, state)
+                }.collect { }
             }
         }
     }

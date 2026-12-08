@@ -28,6 +28,10 @@ class TransferNotifier(private val context: Context) {
     @Volatile
     private var channelReady = false
 
+    /** Set when the user dismisses the promoted live update for this session. */
+    @Volatile
+    private var dismissed = false
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
@@ -35,6 +39,10 @@ class TransferNotifier(private val context: Context) {
         // (the main thread) while still creating it at startup so the channel
         // exists in system settings from the first frame on.
         scope.launch { ensureChannel() }
+        NotificationSupport.onTransferProgressDismissed = {
+            dismissed = true
+            clear()
+        }
         NotificationSupport.onUiVisibility(
             context,
             onResumed = { uiResumed = true; clear() },
@@ -43,6 +51,8 @@ class TransferNotifier(private val context: Context) {
     }
 
     fun update(sessions: List<TransferSession>) {
+        // Supported devices use the single coordinator live update instead.
+        if (NotificationSupport.supportsLiveUpdates(context)) return
         // No notification while the UI is in front; the transfer is visible
         // on screen already and the background-only service has been stopped.
         if (uiResumed) {
@@ -56,9 +66,11 @@ class TransferNotifier(private val context: Context) {
                 it.status == TransferStatus.WAITING_PIN
         }
         if (active.isEmpty()) {
+            dismissed = false
             clear()
             return
         }
+        if (dismissed) return
         val now = System.currentTimeMillis()
         if (now - lastUpdate < UPDATE_INTERVAL_MS) return
         lastUpdate = now
@@ -80,6 +92,13 @@ class TransferNotifier(private val context: Context) {
             formatBytes(total),
             percent,
         )
+        // Shown on the status-bar chip when the promoted notification is not
+        // expanded. Keep it to a few characters so it survives the 96dp limit.
+        val chip = if (total > 0) {
+            context.getString(R.string.notif_transfer_chip, percent)
+        } else {
+            context.getString(R.string.notif_transfer_chip_indeterminate)
+        }
 
         val open = PendingIntent.getActivity(
             context,
@@ -94,6 +113,20 @@ class TransferNotifier(private val context: Context) {
                 .setAction(TransferActionReceiver.ACTION_CANCEL_ALL),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val onDismiss = PendingIntent.getBroadcast(
+            context,
+            1,
+            Intent(context, TransferActionReceiver::class.java)
+                .setAction(TransferActionReceiver.ACTION_DISMISS_TRANSFER_PROGRESS),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        // ProgressStyle is one of the styles eligible for Live Updates. Keep
+        // the legacy setProgress too: on older Android versions the compat
+        // style falls back to the standard progress bar.
+        val style = NotificationCompat.ProgressStyle()
+            .setProgress(percent)
+            .setProgressIndeterminate(total <= 0)
 
         val builder = NotificationCompat.Builder(context, CHANNEL_TRANSFERS)
             .setSmallIcon(R.drawable.ic_stat_ultrasend)
@@ -101,7 +134,11 @@ class TransferNotifier(private val context: Context) {
             .setContentText(text)
             .setSubText(peer)
             .setProgress(100, percent, total <= 0)
+            .setStyle(style)
             .setOngoing(true)
+            .setRequestPromotedOngoing(true)
+            .setShortCriticalText(chip)
+            .setDeleteIntent(onDismiss)
             .setSilent(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
@@ -118,6 +155,7 @@ class TransferNotifier(private val context: Context) {
     }
 
     fun clear() {
+        if (NotificationSupport.supportsLiveUpdates(context)) return
         if (!visible) return
         visible = false
         runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }

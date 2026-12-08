@@ -114,6 +114,8 @@
     <string name="service_channel_name">File receiving service</string>
     <string name="service_channel_desc">Keeps UltraSend discoverable and able to receive files</string>
     <string name="service_notification_running">Port %1$d · Ready to receive</string>
+    <string name="service_notification_chip">Listening</string>
+    <string name="service_notification_chip_starting">Starting…</string>
     <string name="service_notification_starting">Starting…</string>
     <string name="service_notification_error">Service error: %1$s</string>
 
@@ -190,10 +192,17 @@
     </plurals>
 
     <string name="notif_channel_transfers">Transfer progress</string>
+    <string name="notif_channel_live">Live updates</string>
     <string name="notif_transfer_sending">Sending files</string>
     <string name="notif_transfer_receiving">Receiving files</string>
     <string name="notif_transfer_mixed">Transferring files</string>
     <string name="notif_transfer_progress">%1$s of %2$s · %3$d%%</string>
+    <string name="notif_transfer_chip">%1$d%%</string>
+    <string name="notif_transfer_chip_indeterminate">Transferring</string>
+    <string name="notif_live_incoming_chip">New file</string>
+    <string name="notif_live_receive_complete">Receive complete</string>
+    <string name="notif_live_receive_complete_detail">Files saved on this device</string>
+    <string name="notif_live_complete_chip">Done</string>
     <string name="service_stop">Stop receiving</string>
     <string name="settings_service">Service</string>
     <string name="settings_service_desc">Listen on the network to send and receive files</string>
@@ -229,4 +238,6 @@
     <string name="theme_dark">Dark</string>
 
     <string name="transfer_active_speed">%1$s / %2$s · %3$s/s</string>
+
+    <string name="app_function_display_description">Send files to nearby devices, check device info and transfer history, rename this device, or open UltraSend</string>
 </resources>

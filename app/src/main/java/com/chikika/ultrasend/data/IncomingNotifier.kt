@@ -44,12 +44,17 @@ class IncomingNotifier(private val context: Context) {
         // The in-app prompt is already on screen; a heads-up notification on
         // top of it is redundant (and was reported as showing both at once).
         if (uiResumed) return true
+        // On live-update devices the promoted card is re-published on arrival,
+        // which makes the system surface it prominently with the answer
+        // buttons. It is the only background prompt; posting this ordinary
+        // notification too would show two cards for the same request.
+        if (NotificationSupport.supportsLiveUpdates(context)) return true
 
         if (!NotificationSupport.canPost(context)) return false
         val manager = NotificationManagerCompat.from(context)
 
-        val declineIntent = actionIntent(request.sessionId, ACTION_DECLINE)
-        val acceptIntent = actionIntent(request.sessionId, ACTION_ACCEPT)
+        val declineIntent = actionIntent(context, request.sessionId, ACTION_DECLINE)
+        val acceptIntent = actionIntent(context, request.sessionId, ACTION_ACCEPT)
         val names = request.files.values
             .sortedBy { it.fileName.lowercase() }
             .take(5)
@@ -77,7 +82,7 @@ class IncomingNotifier(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_INCOMING)
+        val builder = NotificationCompat.Builder(context, CHANNEL_INCOMING)
             .setSmallIcon(R.drawable.ic_stat_ultrasend)
             .setContentTitle(context.getString(R.string.notif_incoming_title))
             .setContentText(context.getString(R.string.notif_incoming_text, request.sender.alias))
@@ -93,7 +98,8 @@ class IncomingNotifier(private val context: Context) {
             .setContentIntent(openApp)
             .addAction(0, context.getString(R.string.notif_action_decline), declineIntent)
             .addAction(0, context.getString(R.string.notif_action_accept), acceptIntent)
-            .build()
+
+        val notification = builder.build()
 
         return runCatching {
             manager.notify(idFor(request.sessionId), notification)
@@ -102,19 +108,8 @@ class IncomingNotifier(private val context: Context) {
     }
 
     fun cancelIncoming(sessionId: String) {
+        if (NotificationSupport.supportsLiveUpdates(context)) return
         runCatching { NotificationManagerCompat.from(context).cancel(idFor(sessionId)) }
-    }
-
-    private fun actionIntent(sessionId: String, action: String): PendingIntent {
-        val intent = Intent(context, TransferActionReceiver::class.java)
-            .setAction(action)
-            .putExtra(EXTRA_SESSION_ID, sessionId)
-        return PendingIntent.getBroadcast(
-            context,
-            (sessionId + action).hashCode(),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
     }
 
     @Synchronized
@@ -138,6 +133,18 @@ class IncomingNotifier(private val context: Context) {
         const val EXTRA_SESSION_ID = "session_id"
         const val EXTRA_FULL_SCREEN_INCOMING = "com.chikika.ultrasend.extra.FULL_SCREEN_INCOMING"
         private const val CHANNEL_INCOMING = "ultrasend_incoming"
+
+        fun actionIntent(context: Context, sessionId: String, action: String): PendingIntent {
+            val intent = Intent(context, TransferActionReceiver::class.java)
+                .setAction(action)
+                .putExtra(EXTRA_SESSION_ID, sessionId)
+            return PendingIntent.getBroadcast(
+                context,
+                (sessionId + action).hashCode(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
 
         fun idFor(sessionId: String): Int = 1000 + (sessionId.hashCode() and 0x7FFFFFF)
     }

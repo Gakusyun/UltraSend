@@ -344,8 +344,9 @@ class TransferManager(
 
     // ---- outgoing ----
 
-    fun send(peer: PeerDevice, uris: List<Uri>, initialPin: String? = null) {
-        if (uris.isEmpty()) return
+    /** Starts an outgoing transfer and returns its ID, or null if there are no files. */
+    fun send(peer: PeerDevice, uris: List<Uri>, initialPin: String? = null): String? {
+        if (uris.isEmpty()) return null
         rememberPeer(peer)
         val transferId = UUID.randomUUID().toString()
         // ContentResolver queries and descriptor opens must not run on the
@@ -381,6 +382,7 @@ class TransferManager(
         }
         sendJobs[transferId] = job
         job.invokeOnCompletion { sendJobs.remove(transferId) }
+        return transferId
     }
 
     private suspend fun runSend(

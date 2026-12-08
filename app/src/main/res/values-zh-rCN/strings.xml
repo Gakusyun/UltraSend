@@ -114,6 +114,8 @@
     <string name="service_channel_name">文件接收服务</string>
     <string name="service_channel_desc">保持 UltraSend 在后台可被发现并接收文件</string>
     <string name="service_notification_running">端口 %1$d · 正在接收文件</string>
+    <string name="service_notification_chip">接收中</string>
+    <string name="service_notification_chip_starting">启动中…</string>
     <string name="service_notification_starting">正在启动…</string>
     <string name="service_notification_error">服务错误：%1$s</string>
 
@@ -186,10 +188,17 @@
     </plurals>
 
     <string name="notif_channel_transfers">传输进度</string>
+    <string name="notif_channel_live">实时活动</string>
     <string name="notif_transfer_sending">正在发送文件</string>
     <string name="notif_transfer_receiving">正在接收文件</string>
     <string name="notif_transfer_mixed">正在传输文件</string>
     <string name="notif_transfer_progress">%1$s / %2$s · %3$d%%</string>
+    <string name="notif_transfer_chip">%1$d%%</string>
+    <string name="notif_transfer_chip_indeterminate">传输中</string>
+    <string name="notif_live_incoming_chip">新文件</string>
+    <string name="notif_live_receive_complete">接收完成</string>
+    <string name="notif_live_receive_complete_detail">文件已保存到本机</string>
+    <string name="notif_live_complete_chip">完成</string>
     <string name="service_stop">停止接收</string>
     <string name="settings_service">服务</string>
     <string name="settings_service_desc">在局域网中监听以发送和接收文件</string>
@@ -225,4 +234,6 @@
     <string name="theme_dark">深色</string>
 
     <string name="transfer_active_speed">%1$s / %2$s · %3$s/s</string>
+
+    <string name="app_function_display_description">向附近设备发送文件，查看设备信息和传输记录，修改本机名称或打开 UltraSend</string>
 </resources>
