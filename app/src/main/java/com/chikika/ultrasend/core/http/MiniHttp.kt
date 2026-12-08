@@ -66,31 +66,30 @@ fun htmlLang(context: Context): String {
     return locale.toLanguageTag().ifBlank { "en" }
 }
 
-fun respondHtml(output: OutputStream, status: Int, html: String, extraHeaders: String) {
-    val body = html.toByteArray(Charsets.UTF_8)
+private fun respond(
+    output: OutputStream,
+    status: Int,
+    contentType: String,
+    body: String,
+    extraHeaders: String,
+) {
+    val bytes = body.toByteArray(Charsets.UTF_8)
     val header = "HTTP/1.1 $status ${reason(status)}\r\n" +
-        "Content-Type: text/html; charset=utf-8\r\n" +
-        "Content-Length: ${body.size}\r\n" +
+        "Content-Type: $contentType\r\n" +
+        "Content-Length: ${bytes.size}\r\n" +
         "Cache-Control: no-store\r\n" +
         extraHeaders +
         "Connection: close\r\n\r\n"
     output.write(header.toByteArray(Charsets.UTF_8))
-    output.write(body)
+    output.write(bytes)
     output.flush()
 }
 
-fun respondJson(output: OutputStream, json: String, extraHeaders: String = "", status: Int = 200) {
-    val body = json.toByteArray(Charsets.UTF_8)
-    val header = "HTTP/1.1 $status ${reason(status)}\r\n" +
-        "Content-Type: application/json; charset=utf-8\r\n" +
-        "Content-Length: ${body.size}\r\n" +
-        "Cache-Control: no-store\r\n" +
-        extraHeaders +
-        "Connection: close\r\n\r\n"
-    output.write(header.toByteArray(Charsets.UTF_8))
-    output.write(body)
-    output.flush()
-}
+fun respondHtml(output: OutputStream, status: Int, html: String, extraHeaders: String) =
+    respond(output, status, "text/html; charset=utf-8", html, extraHeaders)
+
+fun respondJson(output: OutputStream, json: String, extraHeaders: String = "", status: Int = 200) =
+    respond(output, status, "application/json; charset=utf-8", json, extraHeaders)
 
 fun respondEmpty(output: OutputStream, status: Int) {
     val header = "HTTP/1.1 $status ${reason(status)}\r\n" +

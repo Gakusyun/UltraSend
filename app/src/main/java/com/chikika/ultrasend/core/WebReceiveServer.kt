@@ -7,12 +7,14 @@ import android.text.TextUtils
 import android.util.Log
 import com.chikika.ultrasend.R
 import com.chikika.ultrasend.util.sanitizeFileName
+import com.chikika.ultrasend.core.http.RequestRateLimiter
+import com.chikika.ultrasend.core.http.WebLimits
 import com.chikika.ultrasend.core.http.htmlLang
 import com.chikika.ultrasend.core.http.htmlPage
 import com.chikika.ultrasend.core.http.parseCookies
-import com.chikika.ultrasend.core.http.parseQuery
-import com.chikika.ultrasend.core.http.readLine
+import com.chikika.ultrasend.core.http.parseRequest
 import com.chikika.ultrasend.core.http.respondEmpty
+import com.chikika.ultrasend.core.http.serveConnections
 import com.chikika.ultrasend.core.http.respondHtml
 import com.chikika.ultrasend.core.http.respondJson
 import com.chikika.ultrasend.core.http.respondRedirect
@@ -97,9 +99,8 @@ class WebReceiveServer(
     )
     private val permits = Semaphore(6)
     private val authorized = ConcurrentHashMap.newKeySet<String>()
-    private val attempts = ConcurrentHashMap<String, Int>()
     private val received = ConcurrentHashMap<String, ReceivedFile>()
-    private val requestWindows = ConcurrentHashMap<String, LongArray>()
+    private val limiter = RequestRateLimiter()
     private val activeUploads = java.util.concurrent.atomic.AtomicInteger(0)
 
     @Volatile
@@ -123,8 +124,8 @@ class WebReceiveServer(
                 server.bind(InetSocketAddress(candidate), 20)
                 socket = server
                 port = candidate
-                expiresAt = System.currentTimeMillis() + TTL_MS
-                scope.launch { acceptLoop(server) }
+                expiresAt = System.currentTimeMillis() + WebLimits.TTL_MS
+                scope.launch { serveConnections(server, scope, permits, ::handle) }
                 scope.launch { expiryLoop() }
                 Log.i(TAG, "Web receive on http://0.0.0.0:$port")
                 return candidate
@@ -145,25 +146,6 @@ class WebReceiveServer(
 
     override fun close() = stop()
 
-    private suspend fun acceptLoop(server: ServerSocket) {
-        while (!server.isClosed) {
-            permits.acquire()
-            val client = try {
-                server.accept()
-            } catch (e: Exception) {
-                permits.release()
-                break
-            }
-            scope.launch {
-                try {
-                    handle(client)
-                } finally {
-                    permits.release()
-                }
-            }
-        }
-    }
-
     private suspend fun expiryLoop() {
         while (socket != null) {
             delay(5_000)
@@ -175,30 +157,9 @@ class WebReceiveServer(
         }
     }
 
-    private fun allow(address: String): Boolean {
-        val now = System.currentTimeMillis()
-        if (requestWindows.size > MAX_TRACKED_ADDRESSES) {
-            requestWindows.entries.removeIf { (_, window) ->
-                synchronized(window) { now - window[0] > RATE_WINDOW_MS }
-            }
-            attempts.keys.removeIf { !requestWindows.containsKey(it) }
-        }
-        val window = requestWindows.computeIfAbsent(address) { LongArray(2) }
-        synchronized(window) {
-            if (now - window[0] > RATE_WINDOW_MS) {
-                window[0] = now
-                window[1] = 1
-                return true
-            }
-            if (window[1] >= MAX_REQUESTS_PER_MINUTE) return false
-            window[1]++
-            return true
-        }
-    }
-
     private suspend fun handle(client: Socket) {
         client.use { socket ->
-            if (!allow(socket.inetAddress.hostAddress.orEmpty())) {
+            if (!limiter.allow(socket.inetAddress.hostAddress.orEmpty())) {
                 runCatching { respondEmpty(socket.getOutputStream(), 429) }
                 return
             }
@@ -207,26 +168,11 @@ class WebReceiveServer(
                 val clientIp = socket.inetAddress.hostAddress.orEmpty()
                 val input = BufferedInputStream(socket.getInputStream())
                 val output = socket.getOutputStream()
-                val requestLine = readLine(input) ?: return
-                val parts = requestLine.split(' ')
-                if (parts.size < 2) {
-                    respondEmpty(output, 400)
-                    return
-                }
-                val method = parts[0].uppercase()
-                val target = parts[1]
-                val headers = LinkedHashMap<String, String>()
-                while (true) {
-                    val header = readLine(input) ?: break
-                    if (header.isEmpty()) break
-                    val index = header.indexOf(':')
-                    if (index > 0) {
-                        headers[header.substring(0, index).trim().lowercase()] =
-                            header.substring(index + 1).trim()
-                    }
-                }
-                val path = target.substringBefore('?')
-                val query = parseQuery(target.substringAfter('?', ""))
+                val request = parseRequest(input, output) ?: return
+                val method = request.method
+                val path = request.path
+                val query = request.query
+                val headers = request.headers
                 val cookies = parseCookies(headers["cookie"])
                 val existing = cookies["ultrasend_receive"]
                 val clientId = existing ?: UUID.randomUUID().toString()
@@ -247,7 +193,7 @@ class WebReceiveServer(
                     }
                     method == "GET" && path == "/pin" -> {
                         val submitted = query["pin"].orEmpty()
-                        val tooMany = attempts.merge(clientIp, 1, Int::plus)!! > MAX_ATTEMPTS
+                        val tooMany = limiter.failCount(clientIp) > WebLimits.MAX_ATTEMPTS
                         when {
                             tooMany -> respondHtml(output, 429, pinHtml(context.getString(R.string.web_receive_too_many)), cookie)
                             submitted == pin -> respondRedirect(output, "/", cookie)
@@ -550,11 +496,6 @@ class WebReceiveServer(
     companion object {
         private const val TAG = "WebReceiveServer"
         private const val FIRST_PORT = 53360
-        private const val MAX_ATTEMPTS = 20
-        private const val MAX_REQUESTS_PER_MINUTE = 60
-        private const val RATE_WINDOW_MS = 60_000L
-        private const val MAX_TRACKED_ADDRESSES = 512
-        private const val TTL_MS = 10 * 60_000L
         private const val PROGRESS_STEP = 256L * 1024
         private const val MAX_UPLOAD_BYTES = 4L * 1024 * 1024 * 1024
     }

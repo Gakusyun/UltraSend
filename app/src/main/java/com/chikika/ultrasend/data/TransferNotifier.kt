@@ -1,23 +1,17 @@
 package com.chikika.ultrasend.data
 
-import android.Manifest
-import android.app.Activity
-import android.app.Application
-import android.app.Application.ActivityLifecycleCallbacks
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import com.chikika.ultrasend.MainActivity
 import com.chikika.ultrasend.R
 import com.chikika.ultrasend.util.formatBytes
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** Ongoing progress notification for active transfers. */
 class TransferNotifier(private val context: Context) {
@@ -31,23 +25,20 @@ class TransferNotifier(private val context: Context) {
     @Volatile
     private var uiResumed = false
 
+    @Volatile
+    private var channelReady = false
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     init {
-        createChannel()
-        (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(
-            object : ActivityLifecycleCallbacks {
-                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-                override fun onActivityStarted(activity: Activity) = Unit
-                override fun onActivityResumed(activity: Activity) {
-                    uiResumed = true
-                    clear()
-                }
-                override fun onActivityPaused(activity: Activity) {
-                    uiResumed = false
-                }
-                override fun onActivityStopped(activity: Activity) = Unit
-                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
-                override fun onActivityDestroyed(activity: Activity) = Unit
-            },
+        // Creating a channel is a binder call. Keep it off Application.onCreate
+        // (the main thread) while still creating it at startup so the channel
+        // exists in system settings from the first frame on.
+        scope.launch { ensureChannel() }
+        NotificationSupport.onUiVisibility(
+            context,
+            onResumed = { uiResumed = true; clear() },
+            onPaused = { uiResumed = false },
         )
     }
 
@@ -118,12 +109,9 @@ class TransferNotifier(private val context: Context) {
             .addAction(0, context.getString(R.string.action_cancel), cancelAll)
 
         runCatching {
+            ensureChannel()
+            if (!NotificationSupport.canPost(context)) return@runCatching
             val manager = NotificationManagerCompat.from(context)
-            val allowed = manager.areNotificationsEnabled() &&
-                (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-                    PackageManager.PERMISSION_GRANTED)
-            if (!allowed) return@runCatching
             manager.notify(NOTIFICATION_ID, builder.build())
             visible = true
         }
@@ -136,17 +124,19 @@ class TransferNotifier(private val context: Context) {
     }
 
 
+    @Synchronized
+    private fun ensureChannel() {
+        if (channelReady) return
+        createChannel()
+        channelReady = true
+    }
+
     private fun createChannel() {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(
-            CHANNEL_TRANSFERS,
-            context.getString(R.string.notif_channel_transfers),
-            NotificationManager.IMPORTANCE_LOW,
-        ).apply {
-            description = context.getString(R.string.notif_channel_transfers)
-            setShowBadge(false)
-        }
-        manager.createNotificationChannel(channel)
+        val name = context.getString(R.string.notif_channel_transfers)
+        NotificationSupport.createChannel(
+            context, CHANNEL_TRANSFERS, name, android.app.NotificationManager.IMPORTANCE_LOW,
+            description = name, showBadge = false,
+        )
     }
 
     companion object {

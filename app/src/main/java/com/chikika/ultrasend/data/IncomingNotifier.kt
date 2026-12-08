@@ -1,23 +1,17 @@
 package com.chikika.ultrasend.data
 
-import android.Manifest
-import android.app.Activity
-import android.app.Application
-import android.app.Application.ActivityLifecycleCallbacks
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
-import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import com.chikika.ultrasend.MainActivity
 import com.chikika.ultrasend.R
 import com.chikika.ultrasend.core.IncomingFileRequest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /** Shows incoming transfer requests only when the UI is not in front of the user. */
 class IncomingNotifier(private val context: Context) {
@@ -25,22 +19,19 @@ class IncomingNotifier(private val context: Context) {
     @Volatile
     private var uiResumed = false
 
+    @Volatile
+    private var channelReady = false
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     init {
-        createChannel()
-        (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(
-            object : ActivityLifecycleCallbacks {
-                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-                override fun onActivityStarted(activity: Activity) = Unit
-                override fun onActivityResumed(activity: Activity) {
-                    uiResumed = true
-                }
-                override fun onActivityPaused(activity: Activity) {
-                    uiResumed = false
-                }
-                override fun onActivityStopped(activity: Activity) = Unit
-                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
-                override fun onActivityDestroyed(activity: Activity) = Unit
-            },
+        // Keep the high-priority channel available in system settings from
+        // startup, but move the binder call off the main thread.
+        scope.launch { ensureChannel() }
+        NotificationSupport.onUiVisibility(
+            context,
+            onResumed = { uiResumed = true },
+            onPaused = { uiResumed = false },
         )
     }
 
@@ -54,14 +45,8 @@ class IncomingNotifier(private val context: Context) {
         // top of it is redundant (and was reported as showing both at once).
         if (uiResumed) return true
 
+        if (!NotificationSupport.canPost(context)) return false
         val manager = NotificationManagerCompat.from(context)
-        if (!manager.areNotificationsEnabled()) return false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            return false
-        }
 
         val declineIntent = actionIntent(request.sessionId, ACTION_DECLINE)
         val acceptIntent = actionIntent(request.sessionId, ACTION_ACCEPT)
@@ -132,17 +117,19 @@ class IncomingNotifier(private val context: Context) {
         )
     }
 
+    @Synchronized
+    private fun ensureChannel() {
+        if (channelReady) return
+        createChannel()
+        channelReady = true
+    }
+
     private fun createChannel() {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        val channel = NotificationChannel(
-            CHANNEL_INCOMING,
-            context.getString(R.string.notif_channel_incoming),
-            NotificationManager.IMPORTANCE_HIGH,
-        ).apply {
-            description = context.getString(R.string.notif_incoming_title)
-            setShowBadge(true)
-        }
-        manager.createNotificationChannel(channel)
+        NotificationSupport.createChannel(
+            context, CHANNEL_INCOMING, context.getString(R.string.notif_channel_incoming),
+            android.app.NotificationManager.IMPORTANCE_HIGH,
+            description = context.getString(R.string.notif_incoming_title), showBadge = true,
+        )
     }
 
     companion object {

@@ -40,6 +40,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -62,11 +64,14 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HistoryScreen(
-    entries: List<HistoryEntry>,
+    entries: StateFlow<List<HistoryEntry>>,
     onBack: () -> Unit,
     onClear: () -> Unit,
     onOpenFile: (HistoryFile) -> Unit,
 ) {
+    // Collect here rather than in UltraSendRoot: history writes happen on every
+    // transfer, and only this screen needs to recompose for them.
+    val list by entries.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<HistoryEntry?>(null) }
     val dayFormat = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
@@ -82,7 +87,7 @@ internal fun HistoryScreen(
                     }
                 },
                 actions = {
-                    if (entries.isNotEmpty()) {
+                    if (list.isNotEmpty()) {
                         IconButton(onClick = { confirmClear = true }) {
                             Icon(
                                 Icons.Rounded.DeleteSweep,
@@ -95,7 +100,7 @@ internal fun HistoryScreen(
             )
         },
     ) { padding ->
-        if (entries.isEmpty()) {
+        if (list.isEmpty()) {
             Column(
                 Modifier
                     .fillMaxSize()
@@ -123,8 +128,8 @@ internal fun HistoryScreen(
         val yesterday = dayFormat.format(
             Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }.time
         )
-        val grouped = remember(entries) {
-            entries.groupBy { dayFormat.format(Date(it.timestamp)) }.toList()
+        val grouped = remember(list) {
+            list.groupBy { dayFormat.format(Date(it.timestamp)) }.toList()
         }
         LazyColumn(
             modifier = Modifier

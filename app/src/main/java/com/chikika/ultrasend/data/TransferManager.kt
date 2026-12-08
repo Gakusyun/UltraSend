@@ -78,7 +78,11 @@ data class TransferSession(
     val sessionId: String? = null,
     /** Bytes per second over the last sample window. */
     val speed: Long = 0,
-)
+) {
+    val isActive: Boolean
+        get() = status == TransferStatus.ACTIVE || status == TransferStatus.PREPARING ||
+            status == TransferStatus.WAITING || status == TransferStatus.WAITING_PIN
+}
 
 data class IncomingPrompt(
     val request: IncomingFileRequest,

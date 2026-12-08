@@ -117,6 +117,13 @@ android {
             "META-INF/DEPENDENCIES",
             "META-INF/LICENSE*",
             "META-INF/NOTICE*",
+            // UltraSend only uses BouncyCastle to build/parse one self-signed
+            // X.509 certificate. These bundled tables belong to the post-quantum
+            // Picnic signer and the PKIX certificate-path reviewer, neither of
+            // which is ever loaded. They are ~1.2 MB of the release APK.
+            "org/bouncycastle/pqc/**",
+            "org/bouncycastle/pkix/CertPathReviewerMessages*",
+            "org/bouncycastle/x509/CertPathReviewerMessages*",
         )
     }
 }
@@ -130,12 +137,12 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material3.windowsize)
     implementation(libs.androidx.compose.material.icons.extended)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.tooling.preview)
 
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
