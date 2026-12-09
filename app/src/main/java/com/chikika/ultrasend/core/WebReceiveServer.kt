@@ -139,7 +139,7 @@ class WebReceiveServer(
     fun url(host: String): String = "http://$host:$port/"
 
     fun stop() {
-        runCatching { socket?.close() }
+        runCatching { socket?.close() }.onFailure { }
         socket = null
         scope.cancel()
     }
@@ -160,7 +160,7 @@ class WebReceiveServer(
     private suspend fun handle(client: Socket) {
         client.use { socket ->
             if (!limiter.allow(socket.inetAddress.hostAddress.orEmpty())) {
-                runCatching { respondEmpty(socket.getOutputStream(), 429) }
+                runCatching { respondEmpty(socket.getOutputStream(), 429) }.onFailure { }
                 return
             }
             try {

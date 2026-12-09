@@ -151,14 +151,14 @@ class TransferNotifier(private val context: Context) {
             val manager = NotificationManagerCompat.from(context)
             manager.notify(NOTIFICATION_ID, builder.build())
             visible = true
-        }
+        }.onFailure { }
     }
 
     fun clear() {
         if (NotificationSupport.supportsLiveUpdates(context)) return
         if (!visible) return
         visible = false
-        runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
+        runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }.onFailure { }
     }
 
 

@@ -128,9 +128,9 @@ class LocalSendServer(
         cleanupJob?.cancel()
         acceptJob = null
         cleanupJob = null
-        runCatching { serverSocket?.close() }
+        runCatching { serverSocket?.close() }.onFailure { }
         serverSocket = null
-        connections.forEach { runCatching { it.close() } }
+        connections.forEach { runCatching { it.close() }.onFailure { } }
         connections.clear()
         // Drop any session state so a restart does not answer 409 to a stale
         // peer for a session whose sockets are gone.
@@ -481,9 +481,9 @@ class LocalSendServer(
             respondEmpty(output, 200)
         } catch (e: Exception) {
             Log.w(TAG, "upload failed: ${file.fileName}", e)
-            runCatching { respondEmpty(output, 500) }
+            runCatching { respondEmpty(output, 500) }.onFailure { }
         } finally {
-            runCatching { target.close() }
+            runCatching { target.close() }.onFailure { }
             delegate.onUploadFinished(sessionId, fileId, success, integrityFailure)
             if (success) {
                 var ended = false

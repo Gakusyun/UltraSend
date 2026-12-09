@@ -128,7 +128,7 @@ class WebShareServer(
     }
 
     fun stop() {
-        runCatching { socket?.close() }
+        runCatching { socket?.close() }.onFailure { }
         socket = null
         pending.clear()
         publishPending()
@@ -140,7 +140,7 @@ class WebShareServer(
     private fun handle(client: Socket) {
         client.use { socket ->
             if (!limiter.allow(socket.inetAddress.hostAddress.orEmpty())) {
-                runCatching { respondEmpty(socket.getOutputStream(), 429) }
+                runCatching { respondEmpty(socket.getOutputStream(), 429) }.onFailure { }
                 return
             }
             try {

@@ -287,7 +287,7 @@ class TransferManager(
     }
 
     private fun finishReceiving(session: ReceivingSession) {
-        session.pending.values.forEach { runCatching { finalizeDestination(it, false) } }
+        session.pending.values.forEach { runCatching { finalizeDestination(it, false) }.onFailure { } }
         session.pending.clear()
         updateSession(session.transferId) { transfer ->
             val allDone = transfer.files.all { it.status == TransferFileStatus.DONE }
@@ -337,7 +337,7 @@ class TransferManager(
     fun cancelIncoming(sessionId: String) {
         val session = receiving.remove(sessionId) ?: return
         session.ended = true
-        session.pending.values.forEach { runCatching { finalizeDestination(it, false) } }
+        session.pending.values.forEach { runCatching { finalizeDestination(it, false) }.onFailure { } }
         session.pending.clear()
         updateSession(session.transferId) { it.copy(status = TransferStatus.CANCELLED) }
     }
@@ -515,7 +515,7 @@ class TransferManager(
                 }
                 UploadResult.Cancelled -> {
                     updateSession(transferId) { it.copy(status = TransferStatus.CANCELLED) }
-                    runCatching { client.cancel(peer, accepted.sessionId) }
+                    runCatching { client.cancel(peer, accepted.sessionId) }.onFailure { }
                     return
                 }
                 is UploadResult.Failed -> {
@@ -525,7 +525,7 @@ class TransferManager(
                     }
                     // Tell the receiver so it does not keep the session busy
                     // until its idle timeout expires.
-                    runCatching { client.cancel(peer, accepted.sessionId) }
+                    runCatching { client.cancel(peer, accepted.sessionId) }.onFailure { }
                     return
                 }
             }
@@ -749,15 +749,15 @@ class TransferManager(
 
     /** Returns the content URI of the saved file, if it was completed successfully. */
     private fun finalizeDestination(destination: Destination, success: Boolean): String? {
-        runCatching { destination.output.close() }
+        runCatching { destination.output.close() }.onFailure { }
         val uri = destination.uri
         if (uri != null) {
             if (success) {
                 val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                runCatching { resolver.update(uri, values, null, null) }
+                runCatching { resolver.update(uri, values, null, null) }.onFailure { }
                 return uri.toString()
             }
-            runCatching { resolver.delete(uri, null, null) }
+            runCatching { resolver.delete(uri, null, null) }.onFailure { }
             return null
         }
         if (!success) {

@@ -105,7 +105,7 @@ class DiscoveryService(
                 joined = joined || ok
             }
             if (!joined) {
-                runCatching { s.joinGroup(group) }
+                runCatching { s.joinGroup(group) }.onFailure { }
             }
             socket = s
             s
@@ -177,7 +177,7 @@ class DiscoveryService(
                     s.networkInterface = ni
                     val packet = DatagramPacket(bytes, bytes.size, group, DEFAULT_PORT)
                     s.send(packet)
-                }
+                }.onFailure { }
             }
         }.onFailure { Log.d(TAG, "announce failed: ${it.message}") }
     }

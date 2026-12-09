@@ -82,8 +82,8 @@ internal class TransferLiveUpdate(private val context: Context) {
         // as a new live update and surface it prominently once more.
         val arriving = key.startsWith("incoming:") && !lastKey.startsWith("incoming:")
         lastKey = key
-        if (arriving) runCatching { manager.cancel(NOTIFICATION_ID) }
-        runCatching { manager.notify(NOTIFICATION_ID, builder.build()) }
+        if (arriving) runCatching { manager.cancel(NOTIFICATION_ID) }.onFailure { }
+        runCatching { manager.notify(NOTIFICATION_ID, builder.build()) }.onFailure { }
     }
 
     /** Re-evaluates after the brief completion message expires. */
@@ -112,7 +112,7 @@ internal class TransferLiveUpdate(private val context: Context) {
 
     fun clear() {
         lastKey = ""
-        runCatching { manager.cancel(NOTIFICATION_ID) }
+        runCatching { manager.cancel(NOTIFICATION_ID) }.onFailure { }
     }
 
     private fun progressKey(active: List<TransferSession>): String {

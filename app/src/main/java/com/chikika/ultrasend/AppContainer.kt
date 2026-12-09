@@ -253,8 +253,8 @@ class AppContainer(context: Context) {
     private fun stopInternal() {
         pruneJob?.cancel()
         pruneJob = null
-        runCatching { discovery.stop() }
-        runCatching { server.stop() }
+        runCatching { discovery.stop() }.onFailure { }
+        runCatching { server.stop() }.onFailure { }
         transfers.cancelActive()
         stopWebShareInternal()
         stopWebReceiveInternal()

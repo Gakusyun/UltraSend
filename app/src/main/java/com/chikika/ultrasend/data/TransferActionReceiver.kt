@@ -37,8 +37,8 @@ class TransferActionReceiver : BroadcastReceiver() {
                 // resumes transfers automatically. Closing the whole app is
                 // enough; stopping only the service would strand the user in
                 // settings with receiving disabled.
-                runCatching { context.stopService(Intent(context, UltraSendService::class.java)) }
-                runCatching { NotificationManagerCompat.from(context).cancelAll() }
+                runCatching { context.stopService(Intent(context, UltraSendService::class.java)) }.onFailure { }
+                runCatching { NotificationManagerCompat.from(context).cancelAll() }.onFailure { }
                 android.os.Process.killProcess(android.os.Process.myPid())
                 return
             }
@@ -51,7 +51,7 @@ class TransferActionReceiver : BroadcastReceiver() {
         runCatching {
             context.getSystemService(NotificationManager::class.java)
                 .cancel(IncomingNotifier.idFor(sessionId))
-        }
+        }.onFailure { }
     }
 
     companion object {

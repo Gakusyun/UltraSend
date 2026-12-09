@@ -107,7 +107,7 @@ class PeerClient(private val identity: () -> DeviceIdentity) {
                     Log.d(TAG, "register to $host:$port -> ${response.code}")
                     return@withContext null
                 }
-                val body = response.body?.string().orEmpty()
+                val body = response.body.string()
                 val info = LsJson.decodeFromString(RegisterDto.serializer(), body)
                 val certFingerprint = if (https) {
                     response.handshake?.peerCertificates?.firstOrNull()?.let {
@@ -142,7 +142,7 @@ class PeerClient(private val identity: () -> DeviceIdentity) {
             clientFor(peer.fingerprint).newCall(request).execute().use { response ->
                 when (response.code) {
                     200 -> {
-                        val body = response.body?.string().orEmpty()
+                        val body = response.body.string()
                         val dto = LsJson.decodeFromString(PrepareUploadResponseDto.serializer(), body)
                         PrepareResult.Accepted(dto.sessionId, dto.files)
                     }

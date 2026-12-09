@@ -109,7 +109,7 @@ class IncomingNotifier(private val context: Context) {
 
     fun cancelIncoming(sessionId: String) {
         if (NotificationSupport.supportsLiveUpdates(context)) return
-        runCatching { NotificationManagerCompat.from(context).cancel(idFor(sessionId)) }
+        runCatching { NotificationManagerCompat.from(context).cancel(idFor(sessionId)) }.onFailure { }
     }
 
     @Synchronized
