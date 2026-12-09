@@ -25,15 +25,21 @@ val versionCodeValue = with(Properties()) {
         task.contains("assemble", ignoreCase = true) || task.contains("install", ignoreCase = true)
     }) 1 else 0
 
-val versionNameValue = runCatching {
-    val process = ProcessBuilder("git", "rev-parse", "--short", "HEAD")
-        .directory(rootProject.rootDir)
-        .redirectErrorStream(true)
-        .start()
-    val hash = process.inputStream.bufferedReader().use { it.readLine() }?.trim()
-    process.waitFor()
-    hash.takeIf { !it.isNullOrBlank() }
-}.getOrNull() ?: "unknown"
+// Use Gradle's tracked exec provider instead of ProcessBuilder: starting an
+// external process directly at configuration time is deprecated and becomes
+// an error in Gradle 11. The provider keeps git as a declared build input.
+val gitVersionName = providers.exec {
+    commandLine("git", "rev-parse", "--short", "HEAD")
+    workingDir(rootProject.rootDir)
+    setIgnoreExitValue(true)
+}.standardOutput.asText.map { it.trim() }
+
+val versionNameValue = try {
+    gitVersionName.get().takeIf { it.isNotBlank() } ?: "unknown"
+} catch (e: Exception) {
+    // git may be unavailable (e.g. a source archive without .git).
+    "unknown"
+}
 
 if (gradle.startParameter.taskNames.any { task ->
         task.contains("assemble", ignoreCase = true) || task.contains("install", ignoreCase = true)
