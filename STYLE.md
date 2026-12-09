@@ -14,7 +14,7 @@
 | AGP / Kotlin | 9.5.1 / 2.4.21 | `gradle/libs.versions.toml` |
 | Compose BOM | 2026.11.01 | `gradle/libs.versions.toml` |
 | Material3 | 由 BOM 提供（已稳定，Expressive API 无需 alpha 标记即可使用） | `app/build.gradle.kts` |
-| compileSdk / minSdk / targetSdk | 37 / 26 / 35 | `app/build.gradle.kts:18-28` |
+| compileSdk / minSdk / targetSdk | 37 / 26 / 37 | `app/build.gradle.kts:48-63` |
 | 主题入口 | `UltraSendTheme` | `ui/theme/Theme.kt:79-113` |
 
 > 注：`CODEBUDDY.md` 中记录的 AGP 8.7.3 / Kotlin 2.0.21 / alpha10 是旧快照。升级已完成，Expressive API（`MaterialExpressiveTheme`、`MotionScheme.expressive()`、`Shapes` 的 expressive 档次、`LinearWavyProgressIndicator` 等）现在已是稳定基线，按稳定版用法编写。

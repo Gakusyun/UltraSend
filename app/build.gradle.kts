@@ -55,7 +55,7 @@ android {
     defaultConfig {
         applicationId = "com.chikika.ultrasend"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 37
         versionCode = versionCodeValue
         versionName = versionNameValue
 

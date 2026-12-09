@@ -114,7 +114,7 @@
     <string name="service_channel_name">文件接收服务</string>
     <string name="service_channel_desc">保持 UltraSend 在后台可被发现并接收文件</string>
     <string name="service_notification_running">端口 %1$d · 正在接收文件</string>
-    <string name="service_notification_chip">接收中</string>
+    <string name="service_notification_chip">待机中</string>
     <string name="service_notification_chip_starting">启动中…</string>
     <string name="service_notification_starting">正在启动…</string>
     <string name="service_notification_error">服务错误：%1$s</string>

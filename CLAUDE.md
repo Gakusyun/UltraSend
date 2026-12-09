@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 用 Kotlin + Jetpack Compose + Material 3 Expressive 实现的 LocalSend 兼容 Android 客户端（UltraSend），实现协议 v2.2。`../localsend` 是 LocalSend 官方仓库（Flutter + Rust），协议行为有疑问时以它为准；其 `AGENTS.md` 记录了 TLS、multicast、web-send 的语义。
 
-包名 `com.chikika.ultrasend`；minSdk 26，compile/targetSdk 35，buildTools 固定 35.0.0。
+包名 `com.chikika.ultrasend`；minSdk 26，compile/targetSdk 37，buildTools 固定 36.0.0。
 
 ## 构建
 
