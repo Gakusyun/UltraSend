@@ -27,11 +27,22 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         UltraSendApp.container(this).onLocalNetworkPermissionResult(granted)
+        // Android drops a second request made in the same frame; chain the
+        // notification prompt after this callback instead.
+        requestNotificationsIfNeeded()
     }
 
     private val requestNotifications = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* notifications are optional; nothing to resume on the result */ }
+
+    private fun requestNotificationsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
@@ -40,7 +51,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyFullScreenIncoming(intent)
-        val settings = UltraSendApp.container(this).settings
+        val container = UltraSendApp.container(this)
+        val settings = container.settings
         // The app theme can be forced independently of the system, so resolve
         // the bar icon tint from the setting instead of the system night mode.
         val dark = when (settings.themeMode.value) {
@@ -54,19 +66,14 @@ class MainActivity : ComponentActivity() {
 
         // Android 17 (API 37) blocks all LAN sockets for apps targeting 37+
         // until this runtime permission is granted. The listener was deferred
-        // in Application.onCreate; the callback completes it.
-        if (Build.VERSION.SDK_INT >= 36 &&
-            checkSelfPermission(AppContainer.LOCAL_NETWORK_PERMISSION) != PackageManager.PERMISSION_GRANTED
-        ) {
+        // in Application.onCreate; the callback completes it. Sharing the
+        // check with AppContainer keeps the gate in sync when the platform
+        // does not even declare the permission (older ROMs).
+        if (container.needsLocalNetworkPermission()) {
             requestLocalNetwork.launch(AppContainer.LOCAL_NETWORK_PERMISSION)
         } else {
-            UltraSendApp.container(this).onLocalNetworkPermissionResult(true)
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            container.onLocalNetworkPermissionResult(true)
+            requestNotificationsIfNeeded()
         }
         if (savedInstanceState == null) handleSharedIntent(intent)
 

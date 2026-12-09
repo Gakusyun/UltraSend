@@ -21,18 +21,21 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.KeyManagerFactory
 import javax.security.auth.x500.X500Principal
 
-/** SHA-256 fingerprint of a certificate, uppercase hex, as used on the wire. */
-fun sha256Hex(data: ByteArray): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(data)
-    val out = CharArray(digest.size * 2)
+/** Uppercase hex encoding, as used for fingerprints and file checksums. */
+fun ByteArray.toHex(): String {
+    val out = CharArray(size * 2)
     val digits = "0123456789ABCDEF"
-    digest.forEachIndexed { i, byte ->
+    forEachIndexed { i, byte ->
         val v = byte.toInt() and 0xFF
         out[i * 2] = digits[v ushr 4]
         out[i * 2 + 1] = digits[v and 0x0F]
     }
     return String(out)
 }
+
+/** SHA-256 fingerprint of a certificate, uppercase hex, as used on the wire. */
+fun sha256Hex(data: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(data).toHex()
 
 /** The device's long-lived LocalSend identity: an RSA-2048 key and a self-signed certificate. */
 class DeviceIdentity(

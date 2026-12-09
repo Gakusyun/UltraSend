@@ -163,7 +163,7 @@ class AppContainer(context: Context) {
         }
         // Loading identity here means it is only paid for when the service is on.
         prepareIdentity()
-        if (!hasLocalNetworkAccess()) {
+        if (needsLocalNetworkPermission()) {
             // Android 17+ local network protection blocks every LAN socket until
             // the user grants ACCESS_LOCAL_NETWORK from the Activity. Keep the
             // start intent so the permission callback can finish it.
@@ -173,11 +173,23 @@ class AppContainer(context: Context) {
         requestStartInternal()
     }
 
-    /** True when LAN sockets are allowed; versions below 36 need no runtime permission. */
-    private fun hasLocalNetworkAccess(): Boolean =
-        Build.VERSION.SDK_INT < 36 || ContextCompat.checkSelfPermission(
+    /**
+     * True only on API 37+ when the platform actually declares ACCESS_LOCAL_NETWORK
+     * and it has not been granted. Older versions, and ROMs where the split
+     * permission was never materialised, have no local network restriction and
+     * must be allowed to start without a runtime grant.
+     */
+    fun needsLocalNetworkPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < 37) return false
+        val declared = try {
+            appContext.packageManager.getPermissionInfo(LOCAL_NETWORK_PERMISSION, 0) != null
+        } catch (e: PackageManager.NameNotFoundException) {
+            false
+        }
+        return declared && ContextCompat.checkSelfPermission(
             appContext, LOCAL_NETWORK_PERMISSION
-        ) == PackageManager.PERMISSION_GRANTED
+        ) != PackageManager.PERMISSION_GRANTED
+    }
 
     /**
      * Called from MainActivity after the ACCESS_LOCAL_NETWORK result. A grant

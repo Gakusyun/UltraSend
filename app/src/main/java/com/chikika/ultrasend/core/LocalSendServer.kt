@@ -470,7 +470,7 @@ class LocalSendServer(
                 respondEmpty(output, 500)
                 return
             }
-            val actual = sha256Hex(digest.digest())
+            val actual = digest.digest().toHex()
             if (file.sha256 != null && !file.sha256.equals(actual, ignoreCase = true)) {
                 Log.w(TAG, "Checksum mismatch for ${file.fileName}")
                 integrityFailure = true
