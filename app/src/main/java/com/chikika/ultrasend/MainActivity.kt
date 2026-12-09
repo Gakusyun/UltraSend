@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -21,6 +22,16 @@ import com.chikika.ultrasend.ui.theme.UltraSendTheme
 
 class MainActivity : ComponentActivity() {
     private var pendingFullScreenIncoming = false
+
+    private val requestLocalNetwork = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        UltraSendApp.container(this).onLocalNetworkPermissionResult(granted)
+    }
+
+    private val requestNotifications = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* notifications are optional; nothing to resume on the result */ }
 
     override fun attachBaseContext(newBase: android.content.Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
@@ -41,10 +52,21 @@ class MainActivity : ComponentActivity() {
         val barStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
 
+        // Android 17 (API 37) blocks all LAN sockets for apps targeting 37+
+        // until this runtime permission is granted. The listener was deferred
+        // in Application.onCreate; the callback completes it.
+        if (Build.VERSION.SDK_INT >= 36 &&
+            checkSelfPermission(AppContainer.LOCAL_NETWORK_PERMISSION) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestLocalNetwork.launch(AppContainer.LOCAL_NETWORK_PERMISSION)
+        } else {
+            UltraSendApp.container(this).onLocalNetworkPermissionResult(true)
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
+            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         if (savedInstanceState == null) handleSharedIntent(intent)
 

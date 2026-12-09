@@ -1,8 +1,11 @@
 package com.chikika.ultrasend
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.chikika.ultrasend.core.DEFAULT_PORT
 import com.chikika.ultrasend.core.DeviceIdentity
 import com.chikika.ultrasend.core.DiscoveryService
@@ -160,11 +163,38 @@ class AppContainer(context: Context) {
         }
         // Loading identity here means it is only paid for when the service is on.
         prepareIdentity()
+        if (!hasLocalNetworkAccess()) {
+            // Android 17+ local network protection blocks every LAN socket until
+            // the user grants ACCESS_LOCAL_NETWORK from the Activity. Keep the
+            // start intent so the permission callback can finish it.
+            Log.i(TAG, "Local network permission not granted; deferring listener start")
+            return
+        }
+        requestStartInternal()
+    }
+
+    /** True when LAN sockets are allowed; versions below 36 need no runtime permission. */
+    private fun hasLocalNetworkAccess(): Boolean =
+        Build.VERSION.SDK_INT < 36 || ContextCompat.checkSelfPermission(
+            appContext, LOCAL_NETWORK_PERMISSION
+        ) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Called from MainActivity after the ACCESS_LOCAL_NETWORK result. A grant
+     * completes a start that was deferred because permission was missing.
+     */
+    fun onLocalNetworkPermissionResult(granted: Boolean) {
+        if (!granted) return
+        val wantStart = synchronized(this) { started }
+        if (wantStart) requestStartInternal()
+    }
+
+    private fun requestStartInternal() {
         // Serialise start/stop on one lock so a fast toggle cannot apply them
         // out of order (stop landing after the new start and closing its socket).
         scope.launch {
             lifecycleLock.withLock {
-                if (started) startInternal()
+                if (started && port == 0) startInternal()
             }
         }
     }
@@ -477,6 +507,7 @@ class AppContainer(context: Context) {
 
     companion object {
         private const val TAG = "AppContainer"
+        const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
         private const val PEER_TTL_MS = 40_000L
         private const val BROWSER_APPROVAL_TIMEOUT_MS = 60_000L
 
