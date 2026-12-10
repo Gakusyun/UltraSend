@@ -236,4 +236,25 @@
     <string name="transfer_active_speed">%1$s / %2$s · %3$s/s</string>
 
     <string name="app_function_display_description">向附近设备发送文件，查看设备信息和传输记录，修改本机名称或打开 UltraSend</string>
+
+    <string name="action_device_info">设备信息</string>
+    <string name="device_details_title">设备详情</string>
+    <string name="device_details_favorite">收藏</string>
+    <string name="device_details_unfavorite">取消收藏</string>
+    <string name="device_details_verify">验证</string>
+    <string name="device_details_name">名称</string>
+    <string name="device_details_version">版本</string>
+    <string name="device_details_version_value">协议 v%1$s</string>
+    <string name="device_details_channels">通道</string>
+    <string name="device_details_you">你</string>
+    <string name="device_details_logs">日志</string>
+    <string name="device_details_logs_empty">没有可用的日志。</string>
+    <string name="device_details_log_outbound">已通过 %1$s（%2$s）连接</string>
+    <string name="device_details_log_inbound">对方已通过 %1$s（%2$s）连接到本机</string>
+    <string name="device_details_log_multicast">收到多播通告（%1$s）</string>
+    <string name="device_details_copy_logs">复制日志</string>
+    <string name="verify_title">验证</string>
+    <string name="verify_icons">图标</string>
+    <string name="verify_text">文本</string>
+    <string name="verify_question">在另一台设备上显示的内容相同吗？</string>
 </resources>

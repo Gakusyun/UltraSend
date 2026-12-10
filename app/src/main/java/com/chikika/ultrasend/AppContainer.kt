@@ -8,12 +8,19 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.chikika.ultrasend.core.DEFAULT_PORT
 import com.chikika.ultrasend.core.DeviceIdentity
+import com.chikika.ultrasend.core.addressRank
+import com.chikika.ultrasend.core.isIpv6
+import com.chikika.ultrasend.core.isPrivateAddress
+import com.chikika.ultrasend.core.normalizeHost
+import com.chikika.ultrasend.core.normalizeUserHost
 import com.chikika.ultrasend.core.DiscoveryService
 import com.chikika.ultrasend.core.IdentityStore
 import com.chikika.ultrasend.core.LocalSendServer
 import com.chikika.ultrasend.core.PROTOCOL_VERSION
 import com.chikika.ultrasend.core.PeerClient
+import com.chikika.ultrasend.core.PeerContactKind
 import com.chikika.ultrasend.core.PeerDevice
+import com.chikika.ultrasend.core.PeerLogEntry
 import com.chikika.ultrasend.core.RegisterDto
 import com.chikika.ultrasend.core.WebReceiveServer
 import com.chikika.ultrasend.core.WebShareServer
@@ -41,7 +48,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -93,6 +99,10 @@ class AppContainer(context: Context) {
     private val _peers = MutableStateFlow<List<PeerDevice>>(emptyList())
     val peers: StateFlow<List<PeerDevice>> = _peers.asStateFlow()
 
+    /** Retained per-device contact observations, capped like LocalSend's discovery store. */
+    private val _peerLogs = MutableStateFlow<Map<String, List<PeerLogEntry>>>(emptyMap())
+    val peerLogs: StateFlow<Map<String, List<PeerLogEntry>>> = _peerLogs.asStateFlow()
+
     private val _serverState = MutableStateFlow(ServerState())
     val serverState: StateFlow<ServerState> = _serverState.asStateFlow()
 
@@ -129,7 +139,7 @@ class AppContainer(context: Context) {
     )
 
     val server = LocalSendServer(::identity, ::localInfo, transfers)
-    val discovery = DiscoveryService(context, ::identity, ::localInfo, client, ::onPeer)
+    val discovery = DiscoveryService(context, ::identity, ::localInfo, client, ::onPeer, ::onMulticast)
 
     @Volatile
     private var port: Int = 0
@@ -289,9 +299,10 @@ class AppContainer(context: Context) {
 
     /** Adds a device by IP, bypassing multicast discovery. */
     fun addDevice(host: String, port: Int, onDone: (Boolean) -> Unit) {
+        val address = normalizeUserHost(host)
         scope.launch {
-            val result = client.register(host, port, "https", localInfo())
-                ?: client.register(host, port, "http", localInfo())
+            val result = client.register(address, port, "https", localInfo())
+                ?: client.register(address, port, "http", localInfo())
             if (result == null) {
                 onDone(false)
                 return@launch
@@ -303,10 +314,12 @@ class AppContainer(context: Context) {
                     alias = info.alias,
                     deviceModel = info.deviceModel,
                     deviceType = info.deviceType ?: "mobile",
-                    host = host,
+                    host = address,
                     port = info.port,
                     protocol = info.protocol,
-                )
+                    version = info.version,
+                ),
+                PeerContactKind.OUTBOUND,
             )
             onDone(true)
         }
@@ -502,12 +515,50 @@ class AppContainer(context: Context) {
         settings.refreshPin()
     }
 
-    private fun onPeer(peer: PeerDevice) {
+    private fun onPeer(peer: PeerDevice, kind: PeerContactKind) {
         if (peer.fingerprint.equals(identity.fingerprint, ignoreCase = true)) return
         val current = _peers.value.associateBy { it.fingerprint }.toMutableMap()
-        current[peer.fingerprint] = peer
+        // Keep the better address of a multi-homed peer: global IPv6 > IPv4 >
+        // link-local IPv6. A late link-local announcement must not replace a
+        // working IPv4 route (LocalSend's get_ranked_channels does the same).
+        val existing = current[peer.fingerprint]
+        val best = if (existing != null && addressRank(existing.host) > addressRank(peer.host)) {
+            existing.copy(lastSeen = maxOf(existing.lastSeen, peer.lastSeen))
+        } else {
+            peer
+        }
+        current[peer.fingerprint] = best
         _peers.value = current.values.sortedByDescending { it.lastSeen }
-        transfers.rememberPeer(peer)
+        transfers.rememberPeer(best)
+        recordPeerLog(
+            peer.fingerprint,
+            PeerLogEntry(
+                at = System.currentTimeMillis(),
+                kind = kind,
+                protocol = peer.protocol.uppercase(),
+                host = peer.host,
+            ),
+        )
+    }
+
+    /** Records a received multicast announcement against the announcing device. */
+    fun onMulticast(fingerprint: String, host: String) {
+        val key = fingerprint.uppercase()
+        if (key.equals(identity.fingerprint, ignoreCase = true)) return
+        recordPeerLog(
+            key,
+            PeerLogEntry(
+                at = System.currentTimeMillis(),
+                kind = PeerContactKind.MULTICAST,
+                protocol = "",
+                host = host,
+            ),
+        )
+    }
+
+    private fun recordPeerLog(fingerprint: String, entry: PeerLogEntry) {
+        val retained = (_peerLogs.value[fingerprint].orEmpty() + entry).takeLast(MAX_PEER_LOGS)
+        _peerLogs.value = _peerLogs.value + (fingerprint to retained)
     }
 
     private fun prunePeers() {
@@ -515,12 +566,14 @@ class AppContainer(context: Context) {
         _peers.value = _peers.value.filter { it.lastSeen >= cutoff }
     }
 
-    fun localAddresses(): List<String> = localAddressesStatic()
+    /** Addresses shown in the UI: IPv4 only, matching the LocalSend status card. */
+    fun localAddresses(): List<String> = localAddressesStatic().filterNot(::isIpv6)
 
     companion object {
         private const val TAG = "AppContainer"
         const val LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
         private const val PEER_TTL_MS = 40_000L
+        private const val MAX_PEER_LOGS = 100
         private const val BROWSER_APPROVAL_TIMEOUT_MS = 60_000L
 
         fun localAddressesStatic(): List<String> {
@@ -528,19 +581,17 @@ class AppContainer(context: Context) {
                 NetworkInterface.getNetworkInterfaces().toList()
                     .filter { it.isUp && !it.isLoopback }
                     .flatMap { it.inetAddresses.toList() }
-                    .filterIsInstance<Inet4Address>()
                     .filterNot { it.isLoopbackAddress }
-                    .mapNotNull { it.hostAddress }
+                    // Link-local IPv6 needs a scope the peer cannot know, so it
+                    // is never advertised (LocalSend does the same).
+                    .filterNot { address ->
+                        address is java.net.Inet6Address && address.isLinkLocalAddress
+                    }
+                    .map(::normalizeHost)
                     .distinct()
             }.getOrDefault(emptyList())
         }
 
-        private fun isPrivate(address: String): Boolean {
-            val parts = address.split('.').mapNotNull { it.toIntOrNull() }
-            if (parts.size != 4) return false
-            val a = parts[0]
-            val b = parts[1]
-            return a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
-        }
+        private fun isPrivate(address: String): Boolean = isPrivateAddress(address)
     }
 }

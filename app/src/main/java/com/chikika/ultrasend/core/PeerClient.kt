@@ -63,6 +63,7 @@ class PeerClient(private val identity: () -> DeviceIdentity) {
         return OkHttpClient.Builder()
             .sslSocketFactory(context.socketFactory, trust)
             .hostnameVerifier { _, _ -> true }
+            .dns(ScopedHostDns)
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(150, TimeUnit.SECONDS)
             .writeTimeout(0, TimeUnit.SECONDS)
@@ -73,6 +74,7 @@ class PeerClient(private val identity: () -> DeviceIdentity) {
 
     private fun plainClient(): OkHttpClient = synchronized(clients) {
         clients["http"] ?: OkHttpClient.Builder()
+            .dns(ScopedHostDns)
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(150, TimeUnit.SECONDS)
             .writeTimeout(0, TimeUnit.SECONDS)
@@ -242,7 +244,7 @@ class PeerClient(private val identity: () -> DeviceIdentity) {
 
     private fun baseUrl(host: String, port: Int, protocol: String): String {
         val scheme = if (protocol.equals("https", ignoreCase = true)) "https" else "http"
-        val formattedHost = if (host.contains(':') && !host.startsWith("[")) "[$host]" else host
+        val formattedHost = formatHostForUrl(host)
         return "$scheme://$formattedHost:$port/api/localsend/v2"
     }
 

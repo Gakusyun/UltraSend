@@ -107,6 +107,7 @@ fun UltraSendRoot() {
     val browserUploadPending by container.browserUploadPending.collectAsStateWithLifecycle()
     val autoAcceptBrowser by container.settings.autoAcceptBrowser.collectAsStateWithLifecycle()
     val favorites by container.favorites.favorites.collectAsStateWithLifecycle()
+    val peerLogs by container.peerLogs.collectAsStateWithLifecycle()
     val sharedUris by container.pendingShare.collectAsStateWithLifecycle()
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -121,6 +122,8 @@ fun UltraSendRoot() {
     var pickMode by rememberSaveable { mutableStateOf(PickMode.PEER) }
     var addHost by rememberSaveable { mutableStateOf("") }
     var addPort by rememberSaveable { mutableStateOf("53317") }
+    var selectedPeer by remember { mutableStateOf<PeerDevice?>(null) }
+    var showVerify by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -292,6 +295,7 @@ fun UltraSendRoot() {
                 onOpenHistory = { showHistory = true },
                 favorites = favorites,
                 onToggleFavorite = { container.favorites.toggle(it.fingerprint) },
+                onDeviceInfo = { selectedPeer = it },
                 snackbarHostState = snackbarHostState,
             )
         }
@@ -334,6 +338,44 @@ fun UltraSendRoot() {
             }
         }
         else -> screenContent()
+    }
+
+    val detailPeer = selectedPeer
+    if (detailPeer != null) {
+        BackHandler {
+            if (showVerify) showVerify = false else selectedPeer = null
+        }
+        val motionScheme = MaterialTheme.motionScheme
+        AnimatedContent(
+            targetState = showVerify,
+            transitionSpec = {
+                val enter = slideInHorizontally(
+                    animationSpec = motionScheme.defaultSpatialSpec<IntOffset>()
+                ) { it / 3 } + fadeIn(animationSpec = motionScheme.defaultEffectsSpec<Float>())
+                val exit = slideOutHorizontally(
+                    animationSpec = motionScheme.fastSpatialSpec<IntOffset>()
+                ) { -it / 6 } + fadeOut(animationSpec = motionScheme.fastEffectsSpec<Float>())
+                enter togetherWith exit
+            },
+            label = "peer_detail",
+        ) { verifying ->
+            if (verifying) {
+                VerifyScreen(
+                    myFingerprint = fingerprint,
+                    peerFingerprint = detailPeer.fingerprint,
+                    onBack = { showVerify = false },
+                )
+            } else {
+                DeviceDetailsScreen(
+                    peer = detailPeer,
+                    favorite = detailPeer.fingerprint.uppercase() in favorites,
+                    logs = peerLogs[detailPeer.fingerprint].orEmpty(),
+                    onBack = { selectedPeer = null },
+                    onToggleFavorite = { container.favorites.toggle(detailPeer.fingerprint) },
+                    onVerify = { showVerify = true },
+                )
+            }
+        }
     }
 
     if (showAddDialog) {

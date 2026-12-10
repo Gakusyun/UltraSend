@@ -14,6 +14,7 @@ import com.chikika.ultrasend.core.FileDto
 import com.chikika.ultrasend.core.IncomingFileRequest
 import com.chikika.ultrasend.core.LocalSendServer
 import com.chikika.ultrasend.core.PeerClient
+import com.chikika.ultrasend.core.PeerContactKind
 import com.chikika.ultrasend.core.PeerDevice
 import com.chikika.ultrasend.core.PrepareResult
 import com.chikika.ultrasend.core.PrepareUploadRequestDto
@@ -106,7 +107,7 @@ class TransferManager(
     private val favorites: FavoritesRepository,
     private val client: PeerClient,
     private val localInfo: () -> RegisterDto,
-    private val onPeer: (PeerDevice) -> Unit,
+    private val onPeer: (PeerDevice, PeerContactKind) -> Unit,
 ) : LocalSendServer.Delegate {
 
     private val appContext = context.applicationContext
@@ -308,7 +309,7 @@ class TransferManager(
         settings.refreshPin()
     }
 
-    override fun onRegister(peer: PeerDevice) = onPeer(peer)
+    override fun onRegister(peer: PeerDevice) = onPeer(peer, PeerContactKind.INBOUND)
 
     override fun onCancelReceived(sessionId: String) {
         val transferId = sendSessions.remove(sessionId) ?: return

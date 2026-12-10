@@ -21,25 +21,32 @@ import java.net.NetworkInterface
 /**
  * UDP multicast discovery. Announcements are one-way; every device that hears
  * one answers with an HTTP register request, which also establishes the
- * peer certificate fingerprint.
+ * peer certificate fingerprint. IPv4 and LocalSend's IPv6 extension run in
+ * parallel; a failure on either family never disables the other.
  */
 class DiscoveryService(
     context: Context,
     private val identity: () -> DeviceIdentity,
     private val localInfo: () -> RegisterDto,
     private val client: PeerClient,
-    private val onPeer: (PeerDevice) -> Unit,
+    private val onPeer: (PeerDevice, PeerContactKind) -> Unit,
+    private val onMulticast: (String, String) -> Unit,
 ) {
+    private class Binding(
+        val socket: MulticastSocket,
+        val group: InetAddress,
+        val interfaces: List<NetworkInterface>,
+    )
+
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
             Log.e(TAG, "Unhandled discovery error", e)
         }
     )
-    private var socket: MulticastSocket? = null
-    private var receiveJob: Job? = null
+    private var bindings: List<Binding> = emptyList()
+    private val receiveJobs = mutableListOf<Job>()
     private var multicastLock: WifiManager.MulticastLock? = null
-    private var interfaces: List<NetworkInterface> = emptyList()
 
     @Volatile
     private var running = false
@@ -52,14 +59,17 @@ class DiscoveryService(
     fun start() {
         if (running) return
         acquireLock()
-        val net = openSocket()
-        if (net == null) {
-            Log.w(TAG, "Could not open multicast socket")
+        val opened = openSockets()
+        if (opened.isEmpty()) {
+            Log.w(TAG, "Could not open multicast sockets")
             releaseLock()
             return
         }
         running = true
-        receiveJob = scope.launch { receiveLoop(net) }
+        bindings = opened
+        opened.forEach { binding ->
+            receiveJobs += scope.launch { receiveLoop(binding) }
+        }
         announceJob = scope.launch {
             while (isActive) {
                 announce()
@@ -85,39 +95,65 @@ class DiscoveryService(
         multicastLock = null
     }
 
-    private fun openSocket(): MulticastSocket? {
-        return runCatching {
+    private fun multicastInterfaces(): List<NetworkInterface> =
+        NetworkInterface.getNetworkInterfaces().toList().filter {
+            runCatching { it.isUp && it.supportsMulticast() && !it.isLoopback }.getOrDefault(false)
+        }
+
+    private fun openSockets(): List<Binding> {
+        val result = mutableListOf<Binding>()
+        val interfaces = multicastInterfaces()
+        // IPv4 baseline.
+        runCatching {
             val group = InetAddress.getByName(MULTICAST_GROUP)
-            val s = MulticastSocket(null)
-            s.reuseAddress = true
-            s.bind(InetSocketAddress(DEFAULT_PORT))
-            s.timeToLive = 1
-            s.loopbackMode = true
-            val candidates = NetworkInterface.getNetworkInterfaces().toList().filter {
-                runCatching { it.isUp && it.supportsMulticast() && !it.isLoopback }.getOrDefault(false)
+            val socket = MulticastSocket(null).apply {
+                reuseAddress = true
+                bind(InetSocketAddress(DEFAULT_PORT))
+                timeToLive = 1
+                loopbackMode = true
             }
-            interfaces = candidates
             var joined = false
-            for (ni in candidates) {
-                val ok = runCatching {
-                    s.joinGroup(InetSocketAddress(group, DEFAULT_PORT), ni)
-                }.isSuccess
-                joined = joined || ok
+            for (ni in interfaces) {
+                joined = runCatching { socket.joinGroup(InetSocketAddress(group, DEFAULT_PORT), ni) }
+                    .isSuccess || joined
             }
-            if (!joined) {
-                runCatching { s.joinGroup(group) }.onFailure { }
+            if (!joined) runCatching { socket.joinGroup(group) }.onFailure { }
+            Log.i(TAG, "IPv4 multicast ready on ${interfaces.size} interfaces")
+            result += Binding(socket, group, interfaces)
+        }.onFailure { Log.w(TAG, "IPv4 multicast socket failed", it) }
+
+        // LocalSend's IPv6 extension: bind :: with reuse so it can coexist
+        // with the IPv4 socket, and join the group once per interface index.
+        runCatching {
+            val group = InetAddress.getByName(MULTICAST_GROUP_V6)
+            val socket = MulticastSocket(null).apply {
+                reuseAddress = true
+                bind(InetSocketAddress(InetAddress.getByName("::"), DEFAULT_PORT))
+                loopbackMode = true
             }
-            socket = s
-            s
-        }.onFailure { Log.w(TAG, "multicast socket failed", it) }.getOrNull()
+            val usable = interfaces.filter { runCatching { it.index > 0 }.getOrDefault(false) }
+            var joined = false
+            for (ni in usable) {
+                joined = runCatching { socket.joinGroup(InetSocketAddress(group, DEFAULT_PORT), ni) }
+                    .isSuccess || joined
+            }
+            if (joined) {
+                Log.i(TAG, "IPv6 multicast ready on ${usable.size} interfaces")
+                result += Binding(socket, group, usable)
+            } else {
+                socket.close()
+            }
+        }.onFailure { Log.w(TAG, "IPv6 multicast socket failed", it) }
+
+        return result
     }
 
-    private suspend fun receiveLoop(s: MulticastSocket) {
+    private suspend fun receiveLoop(binding: Binding) {
         val buffer = ByteArray(64 * 1024)
         while (running) {
             val packet = DatagramPacket(buffer, buffer.size)
             try {
-                s.receive(packet)
+                binding.socket.receive(packet)
             } catch (e: Exception) {
                 if (running) Log.d(TAG, "receive stopped: ${e.message}")
                 break
@@ -128,7 +164,10 @@ class DiscoveryService(
             }.getOrNull() ?: continue
             if (message.fingerprint.equals(identity().fingerprint, ignoreCase = true)) continue
             if (!message.version.startsWith("2.")) continue
-            val host = packet.address?.hostAddress ?: continue
+            val address = packet.address ?: continue
+            Log.d(TAG, "multicast from ${normalizeHost(address)} on ${binding.group.hostAddress}")
+            val host = normalizeHost(address)
+            onMulticast(message.fingerprint, host)
             registerPeer(host, message)
         }
     }
@@ -154,42 +193,37 @@ class DiscoveryService(
                     host = host,
                     port = info.port,
                     protocol = info.protocol,
-                )
+                    version = info.version,
+                ),
+                PeerContactKind.OUTBOUND,
             )
         }
     }
 
     fun announce() {
-        val s = socket ?: return
-        runCatching {
-            val json = LsJson.encodeToString(MulticastMessageDto.serializer(), localInfo().toMulticast())
-            val bytes = json.toByteArray(Charsets.UTF_8)
-            val group = InetAddress.getByName(MULTICAST_GROUP)
-            val targets = interfaces.ifEmpty {
-                // InetAddress.getLocalHost() throws UnknownHostException on many
-                // Android builds, which used to crash the announce coroutine.
-                NetworkInterface.getNetworkInterfaces().toList().filter {
-                    runCatching { it.isUp && it.supportsMulticast() && !it.isLoopback }.getOrDefault(false)
-                }
-            }
+        val json = runCatching {
+            LsJson.encodeToString(MulticastMessageDto.serializer(), localInfo().toMulticast())
+        }.getOrNull() ?: return
+        val bytes = json.toByteArray(Charsets.UTF_8)
+        for (binding in bindings) {
+            val targets = binding.interfaces.ifEmpty { multicastInterfaces() }
             for (ni in targets) {
                 runCatching {
-                    s.networkInterface = ni
-                    val packet = DatagramPacket(bytes, bytes.size, group, DEFAULT_PORT)
-                    s.send(packet)
-                }.onFailure { }
+                    binding.socket.networkInterface = ni
+                    binding.socket.send(DatagramPacket(bytes, bytes.size, binding.group, DEFAULT_PORT))
+                }.onFailure { Log.d(TAG, "announce failed on ${ni.name}: ${it.message}") }
             }
-        }.onFailure { Log.d(TAG, "announce failed: ${it.message}") }
+        }
     }
 
     fun stop() {
         running = false
-        receiveJob?.cancel()
+        receiveJobs.forEach { it.cancel() }
+        receiveJobs.clear()
         announceJob?.cancel()
-        receiveJob = null
         announceJob = null
-        socket?.close()
-        socket = null
+        bindings.forEach { runCatching { it.socket.close() }.onFailure { } }
+        bindings = emptyList()
         releaseLock()
     }
 

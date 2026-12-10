@@ -240,4 +240,25 @@
     <string name="transfer_active_speed">%1$s / %2$s · %3$s/s</string>
 
     <string name="app_function_display_description">Send files to nearby devices, check device info and transfer history, rename this device, or open UltraSend</string>
+
+    <string name="action_device_info">Device info</string>
+    <string name="device_details_title">Device details</string>
+    <string name="device_details_favorite">Favorite</string>
+    <string name="device_details_unfavorite">Unfavorite</string>
+    <string name="device_details_verify">Verify</string>
+    <string name="device_details_name">Name</string>
+    <string name="device_details_version">Version</string>
+    <string name="device_details_version_value">Protocol v%1$s</string>
+    <string name="device_details_channels">Channels</string>
+    <string name="device_details_you">You</string>
+    <string name="device_details_logs">Logs</string>
+    <string name="device_details_logs_empty">No logs available.</string>
+    <string name="device_details_log_outbound">Connected via %1$s (%2$s)</string>
+    <string name="device_details_log_inbound">Peer connected to this device via %1$s (%2$s)</string>
+    <string name="device_details_log_multicast">Received multicast announcement (%1$s)</string>
+    <string name="device_details_copy_logs">Copy logs</string>
+    <string name="verify_title">Verify</string>
+    <string name="verify_icons">Icons</string>
+    <string name="verify_text">Text</string>
+    <string name="verify_question">Does the other device show the same content?</string>
 </resources>

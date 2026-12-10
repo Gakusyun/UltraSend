@@ -136,7 +136,7 @@ class WebReceiveServer(
         throw IllegalStateException("No free port for web receive", lastError)
     }
 
-    fun url(host: String): String = "http://$host:$port/"
+    fun url(host: String): String = "http://${formatHostForUrl(host)}:$port/"
 
     fun stop() {
         runCatching { socket?.close() }.onFailure { }

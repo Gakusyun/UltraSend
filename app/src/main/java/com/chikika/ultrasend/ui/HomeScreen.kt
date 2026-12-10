@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PowerOff
 import androidx.compose.material.icons.rounded.Public
@@ -74,6 +75,7 @@ import com.chikika.ultrasend.R
 import com.chikika.ultrasend.ServerState
 import com.chikika.ultrasend.WebShareState
 import com.chikika.ultrasend.core.PeerDevice
+import com.chikika.ultrasend.core.shortenHost
 import com.chikika.ultrasend.data.TransferDirection
 import com.chikika.ultrasend.data.TransferSession
 import com.chikika.ultrasend.data.TransferStatus
@@ -100,6 +102,7 @@ internal fun HomeScreen(
     onOpenHistory: () -> Unit,
     favorites: Set<String>,
     onToggleFavorite: (PeerDevice) -> Unit,
+    onDeviceInfo: (PeerDevice) -> Unit,
     snackbarHostState: SnackbarHostState,
 ) {
     val sortedPeers = remember(peers, favorites) {
@@ -198,6 +201,7 @@ internal fun HomeScreen(
                         favorite = peer.fingerprint.uppercase() in favorites,
                         onToggleFavorite = { onToggleFavorite(peer) },
                         onClick = { onSendToPeer(peer) },
+                        onInfo = { onDeviceInfo(peer) },
                     )
                 }
             }
@@ -283,10 +287,14 @@ private fun StatusCard(alias: String, serverState: ServerState) {
     }
 }
 
-/** LocalSend-style short address: only the last segment, e.g. #9 #80 #6. */
+/** LocalSend-style short address: last IPv4 octet or last IPv6 hextet + scope. */
 private fun addressSuffix(address: String): String {
-    val delimiter = if ('.' in address) '.' else ':'
-    return "#" + address.substringAfterLast(delimiter, address).take(4)
+    val short = if (':' in address) {
+        shortenHost(address).removePrefix("::")
+    } else {
+        address.substringAfterLast('.', address)
+    }
+    return "#" + short.take(8)
 }
 
 @Composable
@@ -444,9 +452,9 @@ internal fun TransferDetailHost(
 }
 
 /**
- * Device list row shared by the home list and the peer sheet. The only
- * difference between callers is the supporting line (host or not) and the
- * send icon's content description, so those are parameters.
+ * Device list row shared by the home list and the peer sheet. The home list
+ * shows an info button (the whole row still sends); the peer sheet keeps the
+ * send glyph instead.
  */
 @Composable
 internal fun DeviceListItem(
@@ -456,6 +464,7 @@ internal fun DeviceListItem(
     onToggleFavorite: () -> Unit,
     showHost: Boolean,
     sendIconDescription: String?,
+    onInfo: (() -> Unit)? = null,
     singleLineAlias: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -493,11 +502,21 @@ internal fun DeviceListItem(
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Icon(
-                    Icons.AutoMirrored.Rounded.Send,
-                    contentDescription = sendIconDescription,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
+                if (onInfo != null) {
+                    IconButton(onClick = onInfo) {
+                        Icon(
+                            Icons.Rounded.Info,
+                            contentDescription = stringResource(R.string.action_device_info),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                } else {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.Send,
+                        contentDescription = sendIconDescription,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -512,6 +531,7 @@ private fun DeviceRow(
     favorite: Boolean,
     onToggleFavorite: () -> Unit,
     onClick: () -> Unit,
+    onInfo: () -> Unit,
 ) {
     DeviceListItem(
         peer = peer,
@@ -520,6 +540,7 @@ private fun DeviceRow(
         onToggleFavorite = onToggleFavorite,
         showHost = true,
         sendIconDescription = stringResource(R.string.action_send),
+        onInfo = onInfo,
     )
 }
 

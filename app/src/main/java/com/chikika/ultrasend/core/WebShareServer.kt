@@ -109,9 +109,9 @@ class WebShareServer(
         throw IllegalStateException("No free port for web share", lastError)
     }
 
-    fun indexUrl(host: String): String = "http://$host:$port/"
+    fun indexUrl(host: String): String = "http://${formatHostForUrl(host)}:$port/"
 
-    fun pairUrl(host: String): String = "http://$host:$port/pair?code=$code"
+    fun pairUrl(host: String): String = "http://${formatHostForUrl(host)}:$port/pair?code=$code"
 
     fun approve(clientId: String) {
         pending.remove(clientId)

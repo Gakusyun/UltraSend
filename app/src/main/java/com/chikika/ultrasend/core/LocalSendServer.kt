@@ -19,6 +19,7 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -102,23 +103,28 @@ class LocalSendServer(
         val context = Tls.serverContext(identity())
         var lastError: Exception? = null
         for (candidate in DEFAULT_PORT until DEFAULT_PORT + 20) {
-            try {
-                val socket = context.serverSocketFactory.createServerSocket() as SSLServerSocket
-                socket.reuseAddress = true
-                socket.needClientAuth = true
-                socket.bind(InetSocketAddress(candidate), 50)
-                serverSocket = socket
-                port = candidate
-                break
-            } catch (e: Exception) {
-                lastError = e
+            for (bindAddress in listOf(InetAddress.getByName("::"), null)) {
+                try {
+                    val socket = context.serverSocketFactory.createServerSocket() as SSLServerSocket
+                    socket.reuseAddress = true
+                    socket.needClientAuth = true
+                    // Wildcard :: is dual-stack where bindv6only=0; the null
+                    // fallback keeps IPv4-only devices working.
+                    socket.bind(InetSocketAddress(bindAddress, candidate), 50)
+                    serverSocket = socket
+                    port = candidate
+                    break
+                } catch (e: Exception) {
+                    lastError = e
+                }
             }
+            if (serverSocket != null) break
         }
         val socket = serverSocket ?: throw IllegalStateException("No free port", lastError)
         isRunning = true
         acceptJob = scope.launch { acceptLoop(socket) }
         cleanupJob = scope.launch { cleanupLoop() }
-        Log.i(TAG, "Listening on https://0.0.0.0:$port")
+        Log.i(TAG, "Listening on https://*:${port}")
         return port
     }
 
@@ -229,7 +235,7 @@ class LocalSendServer(
     ) {
         val path = head.target.substringBefore('?')
         val query = Uri.parse("http://local" + head.target).queryParameterMap()
-        val remoteIp = socket.inetAddress?.hostAddress ?: ""
+        val remoteIp = socket.inetAddress?.let(::normalizeHost) ?: ""
         Log.d(TAG, "${head.method} $path from $remoteIp")
 
         if (head.headers["expect"]?.equals("100-continue", ignoreCase = true) == true) {

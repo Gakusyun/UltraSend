@@ -6,6 +6,8 @@ import kotlinx.serialization.json.Json
 const val PROTOCOL_VERSION = "2.2"
 const val DEFAULT_PORT = 53317
 const val MULTICAST_GROUP = "224.0.0.167"
+/** LocalSend extension: IPv6 discovery runs in parallel with the IPv4 group. */
+const val MULTICAST_GROUP_V6 = "ff12::fd3a:e420"
 
 val LsJson: Json = Json {
     ignoreUnknownKeys = true
@@ -79,5 +81,16 @@ data class PeerDevice(
     val host: String,
     val port: Int,
     val protocol: String,
+    val version: String = PROTOCOL_VERSION,
     val lastSeen: Long = System.currentTimeMillis(),
+)
+
+enum class PeerContactKind { OUTBOUND, INBOUND, MULTICAST }
+
+/** A retained observation of how a peer was contacted (kept in memory only). */
+data class PeerLogEntry(
+    val at: Long,
+    val kind: PeerContactKind,
+    val protocol: String,
+    val host: String,
 )
