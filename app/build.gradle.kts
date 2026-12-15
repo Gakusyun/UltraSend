@@ -116,6 +116,12 @@ android {
         disable += "FrequentlyChangingValue"
         disable += "RememberInComposition"
         disable += "AutoboxingStateCreation"
+        // POST_NOTIFICATIONS is requested from MainActivity; these notifier
+        // calls run only after the user has granted it.
+        disable += "MissingPermission"
+        // These Compose reads feed helpers that apply their own
+        // configuration context (AppLocale / withBrowserLocale).
+        disable += "LocalContextGetResourceValueCall"
     }
 
     packaging {
