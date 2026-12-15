@@ -7,6 +7,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.chikika.ultrasend.core.DEFAULT_PORT
+import com.chikika.ultrasend.core.DownloadController
 import com.chikika.ultrasend.core.DeviceIdentity
 import com.chikika.ultrasend.core.addressRank
 import com.chikika.ultrasend.core.isIpv6
@@ -86,7 +87,7 @@ class AppContainer(context: Context) {
 
     // Key generation and disk IO run on the IO thread when the identity is
     // first needed, never on the Application.onCreate thread.
-    private val identity: DeviceIdentity by lazy { IdentityStore.loadOrCreate(appContext.filesDir) }
+    private val identity: DeviceIdentity by lazy { IdentityStore.loadOrCreate(appContext) }
     private val _fingerprint = MutableStateFlow("")
     val fingerprint: StateFlow<String> = _fingerprint.asStateFlow()
     val settings = SettingsRepository(context)
@@ -138,7 +139,12 @@ class AppContainer(context: Context) {
         onPeer = ::onPeer,
     )
 
-    val server = LocalSendServer(::identity, ::localInfo, transfers)
+    /** Serves LocalSend's web-send download API from the files offered by web share. */
+    private val downloads = DownloadController(appContext.contentResolver) {
+        webShareServer?.files.orEmpty()
+    }
+
+    val server = LocalSendServer(::identity, ::localInfo, transfers, downloads)
     val discovery = DiscoveryService(context, ::identity, ::localInfo, client, ::onPeer, ::onMulticast)
 
     @Volatile
@@ -158,7 +164,7 @@ class AppContainer(context: Context) {
         fingerprint = identity.fingerprint,
         port = port,
         protocol = "https",
-        download = false,
+        download = downloads.hasOffer(),
     )
 
     /** Loads the identity off the main thread. Called only when the service is on. */
@@ -403,6 +409,9 @@ class AppContainer(context: Context) {
                     port = webPort,
                     reachableOverWifi = host != null && isPrivate(host),
                 )
+                // The `download` capability flag just changed; re-announce so
+                // peers do not wait for the next 30 s multicast interval.
+                announce()
                 onResult(true)
             } catch (e: Exception) {
                 server.stop()
@@ -427,8 +436,10 @@ class AppContainer(context: Context) {
     private fun stopWebShareInternal() {
         webShareServer?.stop()
         webShareServer = null
+        downloads.clear()
         _webShare.value = null
         _webSharePending.value = emptyList()
+        announce()
     }
 
     // ---- web receive (browser -> phone) ----

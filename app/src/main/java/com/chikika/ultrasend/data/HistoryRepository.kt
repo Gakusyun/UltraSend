@@ -17,7 +17,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import java.io.File
 
-enum class HistoryStatus { COMPLETED, DECLINED, CANCELLED, FAILED }
+enum class HistoryStatus { COMPLETED, PARTIAL, DECLINED, CANCELLED, FAILED }
 
 @Serializable
 data class HistoryFile(
@@ -45,6 +45,7 @@ data class HistoryEntry(
     val statusKind: HistoryStatus
         get() = when (status.lowercase()) {
             "completed" -> HistoryStatus.COMPLETED
+            "partial" -> HistoryStatus.PARTIAL
             "declined" -> HistoryStatus.DECLINED
             "cancelled" -> HistoryStatus.CANCELLED
             else -> HistoryStatus.FAILED

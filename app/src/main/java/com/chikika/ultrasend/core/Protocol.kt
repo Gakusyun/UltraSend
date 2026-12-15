@@ -51,6 +51,21 @@ data class PrepareUploadResponseDto(
     val files: Map<String, String>,
 )
 
+/** Response to `POST /api/localsend/v2/prepare-download` (no request body). */
+@Serializable
+data class PrepareDownloadResponseDto(
+    val info: RegisterDto,
+    val sessionId: String,
+    val files: Map<String, FileDto>,
+)
+
+/** `Content-Disposition` for the download endpoint, matching LocalSend's encoding. */
+fun downloadDisposition(fileName: String): String {
+    val safe = fileName.replace('/', '-').replace('\\', '-')
+    val encoded = java.net.URLEncoder.encode(safe, "UTF-8").replace("+", "%20")
+    return "attachment; filename=\"$encoded\""
+}
+
 @Serializable
 data class MulticastMessageDto(
     val alias: String,

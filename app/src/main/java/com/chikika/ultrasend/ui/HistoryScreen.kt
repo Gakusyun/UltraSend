@@ -321,6 +321,7 @@ private fun HistoryDetailDialog(entry: HistoryEntry, onDismiss: () -> Unit, onOp
 @Composable
 private fun historyStatus(entry: HistoryEntry): String = when (entry.statusKind) {
     HistoryStatus.COMPLETED -> stringResource(R.string.history_status_completed)
+    HistoryStatus.PARTIAL -> stringResource(R.string.history_status_partial)
     HistoryStatus.DECLINED -> stringResource(R.string.transfer_declined)
     HistoryStatus.CANCELLED -> stringResource(R.string.transfer_cancelled)
     HistoryStatus.FAILED -> stringResource(R.string.transfer_failed)

@@ -95,9 +95,15 @@ internal class TransferLiveUpdate(private val context: Context) {
             val previous = known.put(session.id, session.status)
             if (initialized && previous != null && previous != session.status &&
                 session.direction == TransferDirection.RECEIVE &&
-                session.status == TransferStatus.COMPLETED
+                (session.status == TransferStatus.COMPLETED || session.status == TransferStatus.PARTIAL)
             ) {
-                completionText = context.getString(R.string.notif_live_receive_complete)
+                completionText = context.getString(
+                    if (session.status == TransferStatus.PARTIAL) {
+                        R.string.notif_live_receive_partial
+                    } else {
+                        R.string.notif_live_receive_complete
+                    }
+                )
                 completionUntil = now + COMPLETION_VISIBLE_MS
                 revertJob?.cancel()
                 revertJob = scope.launch {

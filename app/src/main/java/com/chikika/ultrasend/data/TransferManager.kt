@@ -28,62 +28,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-
-enum class TransferDirection { SEND, RECEIVE }
-enum class TransferStatus { PREPARING, WAITING, WAITING_PIN, ACTIVE, COMPLETED, DECLINED, FAILED, CANCELLED }
-enum class TransferFileStatus { PENDING, ACTIVE, DONE, FAILED }
-
-enum class TransferError {
-    DECLINED,
-    BUSY,
-    PIN_REQUIRED,
-    NO_RESPONSE,
-    NO_FILES,
-    CONNECTION,
-    TRANSFER_FAILED,
-    CANCELLED_BY_PEER,
-    INTEGRITY,
-    UNKNOWN,
-}
-
-data class TransferFile(
-    val id: String,
-    val name: String,
-    val size: Long,
-    val mime: String = "application/octet-stream",
-    val progress: Long = 0,
-    val status: TransferFileStatus = TransferFileStatus.PENDING,
-    val savedUri: String? = null,
-)
-
-data class TransferSession(
-    val id: String,
-    val direction: TransferDirection,
-    val peerName: String,
-    val peerFingerprint: String?,
-    val status: TransferStatus,
-    val files: List<TransferFile>,
-    val error: TransferError? = null,
-    val startedAt: Long = System.currentTimeMillis(),
-    val sessionId: String? = null,
-    /** Bytes per second over the last sample window. */
-    val speed: Long = 0,
-) {
-    val isActive: Boolean
-        get() = status == TransferStatus.ACTIVE || status == TransferStatus.PREPARING ||
-            status == TransferStatus.WAITING || status == TransferStatus.WAITING_PIN
-}
 
 data class IncomingPrompt(
     val request: IncomingFileRequest,
@@ -149,16 +109,22 @@ class TransferManager(
     private fun trackSpeed(transferId: String, bytes: Long): Long {
         val now = System.currentTimeMillis()
         val sample = speedSamples.getOrPut(transferId) { SpeedSample(bytes, now, 0) }
-        val elapsed = now - sample.at
-        if (elapsed < 500) return sample.rate
-        val delta = bytes - sample.bytes
-        val instant = if (delta > 0) delta * 1000 / elapsed else 0
-        val rate = if (sample.rate == 0L) instant else (sample.rate * 2 + instant) / 3
-        sample.bytes = bytes
-        sample.at = now
-        sample.rate = rate
-        updateSession(transferId) { it.copy(speed = rate) }
-        return rate
+        // Parallel uploads report progress from several coroutines; serialize
+        // the mutable sample so the EMA stays coherent.
+        return synchronized(sample) {
+            val elapsed = now - sample.at
+            if (elapsed < 500) {
+                sample.rate
+            } else {
+                val delta = bytes - sample.bytes
+                val instant = if (delta > 0) delta * 1000 / elapsed else 0
+                val rate = if (sample.rate == 0L) instant else (sample.rate * 2 + instant) / 3
+                sample.bytes = bytes
+                sample.at = now
+                sample.rate = rate
+                rate
+            }.also { rate -> updateSession(transferId) { it.copy(speed = rate) } }
+        }
     }
 
     // ---- incoming ----
@@ -291,17 +257,14 @@ class TransferManager(
         session.pending.values.forEach { runCatching { finalizeDestination(it, false) }.onFailure { } }
         session.pending.clear()
         updateSession(session.transferId) { transfer ->
-            val allDone = transfer.files.all { it.status == TransferFileStatus.DONE }
-            val anyFailed = transfer.files.any { it.status == TransferFileStatus.FAILED }
+            // A user-facing cancel wins over the per-file failure the aborted
+            // stream leaves behind. Otherwise the outcome follows the files,
+            // so a mixed result is PARTIAL rather than a false COMPLETED.
             transfer.copy(
-                status = when {
-                    // A user-facing cancel already recorded wins over the
-                    // per-file failure the aborted stream leaves behind.
-                    transfer.status == TransferStatus.CANCELLED -> TransferStatus.CANCELLED
-                    allDone -> TransferStatus.COMPLETED
-                    anyFailed -> TransferStatus.FAILED
-                    else -> TransferStatus.CANCELLED
-                }
+                status = summarizeFiles(
+                    transfer.files.map { it.status },
+                    transfer.status == TransferStatus.CANCELLED,
+                ).toTransferStatus()
             )
         }
         session.files.keys.forEach { lastProgressAt.remove("${session.id}/$it") }
@@ -399,6 +362,7 @@ class TransferManager(
                 fileName = file.name,
                 size = file.size,
                 fileType = file.mime,
+                sha256 = client.sha256(resolver, uris[index]),
             )
         }.associateBy { it.id }
         val payload = PrepareUploadRequestDto(localInfo(), dtos)
@@ -482,18 +446,58 @@ class TransferManager(
                 files = pairs.map { (_, file) -> file },
             )
         }
-        for ((uri, file) in pairs) {
-            val token = accepted.tokens.getValue(file.id)
-            val input = runCatching { resolver.openInputStream(uri) }.getOrNull()
-            if (input == null) {
-                updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.FAILED) }
-                continue
+        // Files of one accepted session upload in parallel. The receiver already
+        // gives each file its own token and destination, so only the sender
+        // needed to change. A semaphore keeps the connection count bounded.
+        val permits = Semaphore(MAX_PARALLEL_UPLOADS)
+        val results = coroutineScope {
+            pairs.map { (uri, file) ->
+                async(Dispatchers.IO) {
+                    permits.withPermit {
+                        uploadOne(transferId, peer, accepted.sessionId, uri, file, accepted.tokens.getValue(file.id))
+                    }
+                }
+            }.awaitAll()
+        }
+
+        // Aggregate once so a single bad URI cannot hide the files that did
+        // arrive: the session becomes PARTIAL instead of a misleading COMPLETED.
+        when (summarizeUploads(results)) {
+            TerminalOutcome.COMPLETED -> updateSession(transferId) { it.copy(status = TransferStatus.COMPLETED) }
+            TerminalOutcome.PARTIAL -> updateSession(transferId) { it.copy(status = TransferStatus.PARTIAL) }
+            TerminalOutcome.FAILED -> {
+                updateSession(transferId) {
+                    it.copy(status = TransferStatus.FAILED, error = TransferError.TRANSFER_FAILED)
+                }
+                runCatching { client.cancel(peer, accepted.sessionId) }.onFailure { }
             }
-            updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.ACTIVE, progress = 0) }
-            val upload = input.use { stream ->
+            TerminalOutcome.CANCELLED -> {
+                updateSession(transferId) { it.copy(status = TransferStatus.CANCELLED) }
+                runCatching { client.cancel(peer, accepted.sessionId) }.onFailure { }
+            }
+        }
+    }
+
+    /** Uploads one file and updates only that file's row. Never throws. */
+    private suspend fun uploadOne(
+        transferId: String,
+        peer: PeerDevice,
+        sessionId: String,
+        uri: Uri,
+        file: TransferFile,
+        token: String,
+    ): UploadResult {
+        val input = runCatching { resolver.openInputStream(uri) }.getOrNull()
+            ?: run {
+                updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.FAILED) }
+                return UploadResult.Failed("Cannot open ${file.name}")
+            }
+        updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.ACTIVE, progress = 0) }
+        val result = input.use { stream ->
+            runCatching {
                 client.upload(
                     peer = peer,
-                    sessionId = accepted.sessionId,
+                    sessionId = sessionId,
                     fileId = file.id,
                     token = token,
                     input = stream,
@@ -509,29 +513,15 @@ class TransferManager(
                         ?.files?.sumOf { it.progress } ?: copied
                     trackSpeed(transferId, totalDone)
                 }
-            }
-            when (upload) {
-                UploadResult.Success -> updateFile(transferId, file.id) {
-                    it.copy(status = TransferFileStatus.DONE, progress = file.size)
-                }
-                UploadResult.Cancelled -> {
-                    updateSession(transferId) { it.copy(status = TransferStatus.CANCELLED) }
-                    runCatching { client.cancel(peer, accepted.sessionId) }.onFailure { }
-                    return
-                }
-                is UploadResult.Failed -> {
-                    updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.FAILED) }
-                    updateSession(transferId) {
-                        it.copy(status = TransferStatus.FAILED, error = TransferError.TRANSFER_FAILED)
-                    }
-                    // Tell the receiver so it does not keep the session busy
-                    // until its idle timeout expires.
-                    runCatching { client.cancel(peer, accepted.sessionId) }.onFailure { }
-                    return
-                }
+            }.getOrElse { UploadResult.Failed(it.message ?: "Upload failed") }
+        }
+        updateFile(transferId, file.id) {
+            when (result) {
+                UploadResult.Success -> it.copy(status = TransferFileStatus.DONE, progress = file.size)
+                else -> it.copy(status = TransferFileStatus.FAILED)
             }
         }
-        updateSession(transferId) { it.copy(status = TransferStatus.COMPLETED) }
+        return result
     }
 
     fun submitPin(pin: String) {
@@ -681,6 +671,7 @@ class TransferManager(
     private fun recordIfFinished(session: TransferSession) {
         val finished = when (session.status) {
             TransferStatus.COMPLETED,
+            TransferStatus.PARTIAL,
             TransferStatus.DECLINED,
             TransferStatus.FAILED,
             TransferStatus.CANCELLED,
@@ -811,6 +802,7 @@ class TransferManager(
         private const val TAG = "TransferManager"
         private const val PROGRESS_INTERVAL_MS = 200L
         private const val PROGRESS_STEP = 512L * 1024
+        private const val MAX_PARALLEL_UPLOADS = 4
         private const val MAX_PIN_ATTEMPTS = 3
         private const val INCOMING_TIMEOUT_MS = 115_000L
         private const val INCOMING_TIMEOUT_NO_NOTIF_MS = 30_000L

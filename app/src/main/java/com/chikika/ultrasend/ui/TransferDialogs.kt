@@ -278,6 +278,7 @@ internal fun transferSummary(transfer: TransferSession): String {
             )
         }
         TransferStatus.COMPLETED -> stringResource(R.string.transfer_completed, formatBytes(total))
+        TransferStatus.PARTIAL -> stringResource(R.string.transfer_partial, formatBytes(done), formatBytes(total))
         TransferStatus.DECLINED -> transfer.error?.let { errorText(it) } ?: stringResource(R.string.transfer_declined)
         TransferStatus.CANCELLED -> transfer.error?.let { errorText(it) } ?: stringResource(R.string.transfer_cancelled)
         TransferStatus.FAILED -> transfer.error?.let { errorText(it) } ?: stringResource(R.string.transfer_failed)

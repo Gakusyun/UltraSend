@@ -18,6 +18,14 @@ import javax.net.ssl.X509TrustManager
  */
 object Tls {
 
+    /** Only TLS 1.2 and 1.3 are allowed; filtered against what the device supports. */
+    val ALLOWED_PROTOCOLS = arrayOf("TLSv1.3", "TLSv1.2")
+
+    fun allowedProtocols(supported: Array<String>): Array<String> {
+        val enabled = ALLOWED_PROTOCOLS.filter { it in supported }
+        return if (enabled.isEmpty()) supported.copyOf() else enabled.toTypedArray()
+    }
+
     fun serverContext(identity: DeviceIdentity): SSLContext {
         val trust = permissiveTrustManager(null)
         return SSLContext.getInstance("TLS").apply {

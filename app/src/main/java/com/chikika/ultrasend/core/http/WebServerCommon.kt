@@ -56,32 +56,43 @@ fun parseRequest(input: InputStream, output: OutputStream): HttpRequest? {
 }
 
 /** Per-address sliding-window throttle plus a failed-code counter. */
-class RequestRateLimiter {
+class RequestRateLimiter(
+    private val maxPerMinute: Int = WebLimits.MAX_REQUESTS_PER_MINUTE,
+    private val windowMs: Long = WebLimits.RATE_WINDOW_MS,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     private val attempts = ConcurrentHashMap<String, Int>()
     private val requestWindows = ConcurrentHashMap<String, LongArray>()
 
     fun allow(address: String): Boolean {
-        val now = System.currentTimeMillis()
+        val now = clock()
         if (requestWindows.size > WebLimits.MAX_TRACKED_ADDRESSES) {
             requestWindows.entries.removeIf { (_, window) ->
-                synchronized(window) { now - window[0] > WebLimits.RATE_WINDOW_MS }
+                synchronized(window) { now - window[0] > windowMs }
             }
             attempts.keys.removeIf { !requestWindows.containsKey(it) }
         }
         val window = requestWindows.computeIfAbsent(address) { LongArray(2) }
         synchronized(window) {
-            if (now - window[0] > WebLimits.RATE_WINDOW_MS) {
+            if (now - window[0] > windowMs) {
                 window[0] = now
                 window[1] = 1
                 return true
             }
-            if (window[1] >= WebLimits.MAX_REQUESTS_PER_MINUTE) return false
+            if (window[1] >= maxPerMinute) return false
             window[1]++
             return true
         }
     }
 
+    /** Increments and returns the failure count; used by the pairing/PIN pages. */
     fun failCount(address: String): Int = attempts.merge(address, 1, Int::plus)!!
+
+    fun failedCount(address: String): Int = attempts[address] ?: 0
+
+    fun resetFailures(address: String) {
+        attempts.remove(address)
+    }
 }
 
 /** Accepts clients under a concurrency cap; stops quietly when the server closes. */

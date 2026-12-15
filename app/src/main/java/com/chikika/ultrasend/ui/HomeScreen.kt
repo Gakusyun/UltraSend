@@ -579,12 +579,14 @@ private fun TransferRow(transfer: TransferSession, onClick: () -> Unit, onCancel
     val active = transfer.isActive
     val statusIcon = when (transfer.status) {
         TransferStatus.COMPLETED -> Icons.Rounded.CheckCircle
+        TransferStatus.PARTIAL -> Icons.Rounded.ErrorOutline
         TransferStatus.FAILED -> Icons.Rounded.ErrorOutline
         TransferStatus.CANCELLED, TransferStatus.DECLINED -> Icons.Rounded.Cancel
         else -> if (transfer.direction == TransferDirection.SEND) Icons.Rounded.UploadFile else Icons.Rounded.Download
     }
     val statusColor = when (transfer.status) {
         TransferStatus.COMPLETED -> MaterialTheme.colorScheme.primary
+        TransferStatus.PARTIAL -> MaterialTheme.colorScheme.tertiary
         TransferStatus.FAILED -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -619,7 +621,7 @@ private fun TransferRow(transfer: TransferSession, onClick: () -> Unit, onCancel
                     }
                 }
             }
-            if (active || transfer.status == TransferStatus.FAILED) {
+            if (active || transfer.status == TransferStatus.FAILED || transfer.status == TransferStatus.PARTIAL) {
                 Spacer(Modifier.height(10.dp))
                 if (active) {
                     LinearWavyProgressIndicator(

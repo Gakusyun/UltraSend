@@ -1,7 +1,9 @@
 package com.chikika.ultrasend.core
 
-import android.net.Uri
 import android.util.Log
+import com.chikika.ultrasend.core.http.AuditLog
+import com.chikika.ultrasend.core.http.RequestRateLimiter
+import com.chikika.ultrasend.core.http.parseQuery
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +41,12 @@ class LocalSendServer(
     private val identity: () -> DeviceIdentity,
     private val localInfo: () -> RegisterDto,
     private val delegate: Delegate,
+    private val downloads: DownloadController,
 ) {
+    /** Security-relevant events from this server, newest last. */
+    val auditLog = AuditLog { event ->
+        Log.i(TAG, "audit ${event.status} ${event.method} ${event.path} from ${event.ip}: ${event.detail}")
+    }
 
     interface Delegate {
         /** Optional PIN required for prepare-upload. */
@@ -76,6 +83,7 @@ class LocalSendServer(
     private val sessionLock = Mutex()
     private val connections = ConcurrentHashMap.newKeySet<Socket>()
     private val pinFailures = ConcurrentHashMap<String, PinAttempts>()
+    private val requestLimiter = RequestRateLimiter(maxPerMinute = MAX_REQUESTS_PER_MINUTE)
 
     private var acceptJob: Job? = null
     private var cleanupJob: Job? = null
@@ -107,6 +115,7 @@ class LocalSendServer(
                 try {
                     val socket = context.serverSocketFactory.createServerSocket() as SSLServerSocket
                     socket.reuseAddress = true
+                    socket.enabledProtocols = Tls.allowedProtocols(socket.supportedProtocols)
                     socket.needClientAuth = true
                     // Wildcard :: is dual-stack where bindv6only=0; the null
                     // fallback keeps IPv4-only devices working.
@@ -138,6 +147,7 @@ class LocalSendServer(
         serverSocket = null
         connections.forEach { runCatching { it.close() }.onFailure { } }
         connections.clear()
+        downloads.registry.clear()
         // Drop any session state so a restart does not answer 409 to a stale
         // peer for a session whose sockets are gone.
         scope.launch {
@@ -180,6 +190,7 @@ class LocalSendServer(
             }
             stalePending?.cancel()
             ended?.let { delegate.onSessionEnd(it) }
+            downloads.registry.pruneExpired(DOWNLOAD_TTL_MS)
         }
     }
 
@@ -234,9 +245,15 @@ class LocalSendServer(
         fingerprint: String?,
     ) {
         val path = head.target.substringBefore('?')
-        val query = Uri.parse("http://local" + head.target).queryParameterMap()
+        val query = parseQuery(head.target.substringAfter('?', ""))
         val remoteIp = socket.inetAddress?.let(::normalizeHost) ?: ""
         Log.d(TAG, "${head.method} $path from $remoteIp")
+
+        if (!requestLimiter.allow(remoteIp)) {
+            auditLog.record(remoteIp, head.method, path, 429, "rate limit")
+            respondEmpty(output, 429)
+            return
+        }
 
         if (head.headers["expect"]?.equals("100-continue", ignoreCase = true) == true) {
             // Only acknowledge bodies we are actually going to read; an
@@ -276,6 +293,9 @@ class LocalSendServer(
                             protocol = dto.protocol,
                         )
                     )
+                    auditLog.record(remoteIp, head.method, path, 200, "registered ${dto.alias}")
+                } else {
+                    auditLog.record(remoteIp, head.method, path, 403, "fingerprint mismatch")
                 }
                 respondJson(output, 200, LsJson.encodeToString(RegisterDto.serializer(), localInfo()))
             }
@@ -290,6 +310,14 @@ class LocalSendServer(
 
             head.method == "POST" && path == PREFIX + "cancel" -> {
                 handleCancel(output, query)
+            }
+
+            head.method == "POST" && path == PREFIX + "prepare-download" -> {
+                handlePrepareDownload(output, remoteIp, query)
+            }
+
+            head.method == "GET" && path == PREFIX + "download" -> {
+                handleDownload(output, remoteIp, query)
             }
 
             path == PREFIX + "show" -> {
@@ -309,13 +337,16 @@ class LocalSendServer(
         query: Map<String, String>,
     ) {
         val pin = delegate.pin
+        val path = PREFIX + "prepare-upload"
         val pinAttempts = pinFailures.computeIfAbsent(remoteIp) { PinAttempts() }
         if (pinAttempts.locked()) {
+            auditLog.record(remoteIp, "POST", path, 429, "pin locked")
             respondEmpty(output, 429)
             return
         }
         if (!pin.isNullOrEmpty() && query["pin"] != pin) {
             pinAttempts.recordFailure()
+            auditLog.record(remoteIp, "POST", path, 401, "pin rejected")
             respondEmpty(output, 401)
             return
         }
@@ -331,6 +362,7 @@ class LocalSendServer(
         }
         // A client certificate must match the fingerprint the sender claims.
         if (fingerprint != null && !request.info.fingerprint.equals(fingerprint, ignoreCase = true)) {
+            auditLog.record(remoteIp, "POST", path, 403, "fingerprint mismatch")
             respondEmpty(output, 403)
             return
         }
@@ -339,6 +371,7 @@ class LocalSendServer(
         val job = kotlinx.coroutines.currentCoroutineContext()[Job]
         sessionLock.withLock {
             if (pendingSessionId != null || active != null) {
+                auditLog.record(remoteIp, "POST", path, 409, "busy")
                 respondEmpty(output, 409)
                 return
             }
@@ -398,6 +431,7 @@ class LocalSendServer(
             }
         }
         val response = PrepareUploadResponseDto(sessionId = sessionId, files = tokens)
+        auditLog.record(remoteIp, "POST", path, 200, "session $sessionId")
         respondJson(output, 200, LsJson.encodeToString(PrepareUploadResponseDto.serializer(), response))
     }
 
@@ -473,6 +507,7 @@ class LocalSendServer(
             if (file.size > 0 && copiedTotal != file.size) {
                 Log.w(TAG, "Size mismatch for ${file.fileName}: expected ${file.size}, got $copiedTotal")
                 integrityFailure = true
+                auditLog.record(remoteIp, "POST", PREFIX + "upload", 500, "size mismatch ${file.fileName}")
                 respondEmpty(output, 500)
                 return
             }
@@ -480,6 +515,7 @@ class LocalSendServer(
             if (file.sha256 != null && !file.sha256.equals(actual, ignoreCase = true)) {
                 Log.w(TAG, "Checksum mismatch for ${file.fileName}")
                 integrityFailure = true
+                auditLog.record(remoteIp, "POST", PREFIX + "upload", 500, "checksum mismatch ${file.fileName}")
                 respondEmpty(output, 500)
                 return
             }
@@ -553,6 +589,104 @@ class LocalSendServer(
             if (notOurs) delegate.onCancelReceived(sessionId)
         }
         respondEmpty(output, 200)
+    }
+
+    // ---- LocalSend web-send download API ----
+
+    private fun handlePrepareDownload(output: OutputStream, remoteIp: String, query: Map<String, String>) {
+        val path = PREFIX + "prepare-download"
+        val files = downloads.files()
+        if (files.isEmpty()) {
+            auditLog.record(remoteIp, "POST", path, 404, "no download offer")
+            respondEmpty(output, 404)
+            return
+        }
+
+        val requestedId = query["sessionId"]
+        val reused = downloads.registry.findApproved(requestedId, remoteIp)
+        if (reused != null) {
+            auditLog.record(remoteIp, "POST", path, 200, "reuse ${reused.sessionId}")
+            respondDownloadInfo(output, reused)
+            return
+        }
+
+        val pin = delegate.pin
+        if (!pin.isNullOrEmpty() && query["pin"] != pin) {
+            val attempts = pinFailures.computeIfAbsent(remoteIp) { PinAttempts() }
+            attempts.recordFailure()
+            val status = if (attempts.locked()) 429 else 401
+            auditLog.record(remoteIp, "POST", path, status, "pin rejected")
+            respondEmpty(output, status)
+            return
+        }
+        if (!pin.isNullOrEmpty()) pinFailures[remoteIp]?.reset()
+
+        val session = downloads.registry.prepare(remoteIp, requestedId, files)
+        auditLog.record(remoteIp, "POST", path, 200, "session ${session.sessionId}")
+        respondDownloadInfo(output, session)
+    }
+
+    private fun respondDownloadInfo(output: OutputStream, session: DownloadSession) {
+        val dto = PrepareDownloadResponseDto(localInfo(), session.sessionId, session.files)
+        respondJson(output, 200, LsJson.encodeToString(PrepareDownloadResponseDto.serializer(), dto))
+    }
+
+    private fun handleDownload(output: OutputStream, remoteIp: String, query: Map<String, String>) {
+        val path = PREFIX + "download"
+        val sessionId = query["sessionId"]
+        val fileId = query["fileId"]
+        if (sessionId == null || fileId == null) {
+            respondEmpty(output, 400)
+            return
+        }
+        val session = downloads.registry.get(sessionId, remoteIp)
+        if (session == null || !session.approved) {
+            auditLog.record(remoteIp, "GET", path, 403, "unknown session")
+            respondEmpty(output, 403)
+            return
+        }
+        val file = session.files[fileId]
+        if (file == null) {
+            auditLog.record(remoteIp, "GET", path, 403, "unknown file")
+            respondEmpty(output, 403)
+            return
+        }
+        val stream = downloads.open(fileId)
+        if (stream == null) {
+            auditLog.record(remoteIp, "GET", path, 404, "cannot open file")
+            respondEmpty(output, 404)
+            return
+        }
+        downloads.registry.touch(sessionId)
+        try {
+            stream.use { input ->
+                writeStreamHeader(output, file.size, downloadDisposition(file.fileName))
+                val buffer = ByteArray(BUFFER_SIZE)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    output.write(buffer, 0, read)
+                }
+                output.flush()
+            }
+            auditLog.record(remoteIp, "GET", path, 200, fileId)
+        } catch (e: Exception) {
+            Log.w(TAG, "download failed: ${file.fileName}", e)
+            auditLog.record(remoteIp, "GET", path, 500, fileId)
+        }
+    }
+
+    private fun writeStreamHeader(output: OutputStream, size: Long, disposition: String) {
+        val header = buildString {
+            append("HTTP/1.1 200 OK\r\n")
+            append("Content-Type: application/octet-stream\r\n")
+            append("Content-Length: ").append(size).append("\r\n")
+            append("Content-Disposition: ").append(disposition).append("\r\n")
+            append("Cache-Control: no-store\r\n")
+            append("Connection: close\r\n\r\n")
+        }
+        output.write(header.toByteArray(Charsets.UTF_8))
+        output.flush()
     }
 
     private suspend fun clearPending(sessionId: String, job: Job?) {
@@ -780,6 +914,8 @@ class LocalSendServer(
         private const val ACTIVE_IDLE_TIMEOUT_MS = 90_000L
         private const val CLEANUP_INTERVAL_MS = 20_000L
         private const val BUFFER_SIZE = 64 * 1024
+        private const val MAX_REQUESTS_PER_MINUTE = 600
+        private const val DOWNLOAD_TTL_MS = 10 * 60_000L
     }
 }
 
@@ -830,7 +966,3 @@ private class UploadSession(
     @Volatile var cancelled: Boolean = false,
 )
 
-private fun Uri.queryParameterMap(): Map<String, String> {
-    val names = runCatching { queryParameterNames }.getOrNull() ?: return emptyMap()
-    return names.mapNotNull { name -> getQueryParameter(name)?.let { name to it } }.toMap()
-}

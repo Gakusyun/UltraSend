@@ -7,14 +7,17 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionSpec
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.TlsVersion
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSink
 import java.io.InputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 data class RegisterResult(val info: RegisterDto, val certFingerprint: String?)
@@ -63,6 +66,13 @@ class PeerClient(private val identity: () -> DeviceIdentity) {
         return OkHttpClient.Builder()
             .sslSocketFactory(context.socketFactory, trust)
             .hostnameVerifier { _, _ -> true }
+            .connectionSpecs(
+                listOf(
+                    ConnectionSpec.Builder(ConnectionSpec.MODERN_TLS)
+                        .tlsVersions(TlsVersion.TLS_1_3, TlsVersion.TLS_1_2)
+                        .build(),
+                )
+            )
             .dns(ScopedHostDns)
             .connectTimeout(6, TimeUnit.SECONDS)
             .readTimeout(150, TimeUnit.SECONDS)
@@ -223,6 +233,21 @@ class PeerClient(private val identity: () -> DeviceIdentity) {
                 clientFor(peer.fingerprint).newCall(request).execute().close()
             }
         }
+    }
+
+    /** Streams a URI through SHA-256 so outgoing FileDto carries a checksum. */
+    suspend fun sha256(resolver: ContentResolver, uri: Uri): String? = withContext(Dispatchers.IO) {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val stream = runCatching { resolver.openInputStream(uri) }.getOrNull() ?: return@withContext null
+        stream.use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (read > 0) digest.update(buffer, 0, read)
+            }
+        }
+        digest.digest().toHex()
     }
 
     fun fileMetadata(resolver: ContentResolver, uri: Uri): Pair<String, Long> {

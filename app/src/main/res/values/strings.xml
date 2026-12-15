@@ -48,6 +48,7 @@
     <string name="transfer_waiting_pin">Waiting for PIN…</string>
     <string name="transfer_active">Transferring · %1$s / %2$s</string>
     <string name="transfer_completed">Completed · %1$s</string>
+    <string name="transfer_partial">Partially completed · %1$s of %2$s</string>
     <string name="transfer_declined">Declined</string>
     <string name="transfer_cancelled">Cancelled</string>
     <string name="transfer_failed">Transfer failed</string>
@@ -185,6 +186,7 @@
     <string name="history_today">Today</string>
     <string name="history_yesterday">Yesterday</string>
     <string name="history_status_completed">Completed</string>
+    <string name="history_status_partial">Partial</string>
     <string name="action_delete">Delete</string>
     <plurals name="history_file_count">
         <item quantity="one">%1$d file</item>
@@ -201,6 +203,7 @@
     <string name="notif_transfer_chip_indeterminate">Transferring</string>
     <string name="notif_live_incoming_chip">New file</string>
     <string name="notif_live_receive_complete">Receive complete</string>
+    <string name="notif_live_receive_partial">Receive partially completed</string>
     <string name="notif_live_receive_complete_detail">Files saved on this device</string>
     <string name="notif_live_complete_chip">Done</string>
     <string name="service_stop">Stop receiving</string>
