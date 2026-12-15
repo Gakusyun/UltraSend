@@ -37,6 +37,8 @@ data class HistoryEntry(
     val files: List<HistoryFile>,
     val timestamp: Long,
     val error: String? = null,
+    /** Inline text of a message transfer, when this record is a message. */
+    val message: String? = null,
 ) {
     val totalBytes: Long get() = files.sumOf { it.size }
     val isSend: Boolean get() = direction == "send"

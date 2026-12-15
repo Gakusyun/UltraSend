@@ -2,6 +2,7 @@ package com.chikika.ultrasend.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -43,5 +44,53 @@ class ProtocolTest {
         assertEquals("attachment; filename=\"a-b.txt\"", downloadDisposition("a/b.txt"))
         assertEquals("attachment; filename=\"a-b.txt\"", downloadDisposition("a\\b.txt"))
         assertTrue(downloadDisposition("my file.txt").contains("my%20file.txt"))
+    }
+
+    private fun messageFile(size: Int = 5, preview: String? = "hello", mime: String = "text/plain") =
+        FileDto(id = "f1", fileName = "id.txt", size = size.toLong(), fileType = mime, preview = preview)
+
+    @Test
+    fun detectsSingleTextFileWithPreviewAsMessage() {
+        val files = mapOf("f1" to messageFile())
+        assertTrue(isMessageRequest(files))
+        assertEquals("hello", extractMessagePreview(files))
+    }
+
+    @Test
+    fun legacyTextEnumAndOtherTextMimesAreMessages() {
+        assertTrue(isMessageRequest(mapOf("f1" to messageFile(mime = "text"))))
+        assertTrue(isMessageRequest(mapOf("f1" to messageFile(mime = "text/markdown"))))
+        assertFalse(isMessageRequest(mapOf("f1" to messageFile(mime = "application/pdf"))))
+    }
+
+    @Test
+    fun multipleFilesOrMissingPreviewAreNotMessages() {
+        assertFalse(isMessageRequest(mapOf("f1" to messageFile(), "f2" to messageFile())))
+        assertFalse(isMessageRequest(mapOf("f1" to messageFile(preview = null))))
+    }
+
+    @Test
+    fun oversizedPreviewIsNotExtracted() {
+        val big = "a".repeat(MAX_MESSAGE_PREVIEW_BYTES + 1)
+        assertNull(extractMessagePreview(mapOf("f1" to messageFile(preview = big))))
+        // Fits the limit but the declared size exceeds it: treat as a file.
+        assertNull(extractMessagePreview(mapOf("f1" to messageFile(size = MAX_MESSAGE_PREVIEW_BYTES + 1))))
+    }
+
+    @Test
+    fun httpLinkDetectionRejectsUnsafeSchemesAndWhitespace() {
+        assertTrue(isHttpLink("https://example.com/a?b=1"))
+        assertTrue(isHttpLink(" http://127.0.0.1:53317 "))
+        assertFalse(isHttpLink("javascript:alert(1)"))
+        assertFalse(isHttpLink("intent://anything"))
+        assertFalse(isHttpLink("mailto:a@b.com"))
+        assertFalse(isHttpLink("two words"))
+        assertFalse(isHttpLink("example.com"))
+        assertFalse(isHttpLink(""))
+    }
+
+    @Test
+    fun textFileNameHasTxtExtension() {
+        assertTrue(newTextFileName().endsWith(".txt"))
     }
 }

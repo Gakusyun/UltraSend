@@ -46,6 +46,8 @@ data class TransferSession(
     val sessionId: String? = null,
     /** Bytes per second over the last sample window. */
     val speed: Long = 0,
+    /** Inline text payload of a LocalSend message transfer (null for files). */
+    val message: String? = null,
 ) {
     val isActive: Boolean
         get() = status == TransferStatus.ACTIVE || status == TransferStatus.PREPARING ||

@@ -8,7 +8,6 @@ import androidx.core.app.NotificationManagerCompat
 import com.chikika.ultrasend.MainActivity
 import com.chikika.ultrasend.R
 import com.chikika.ultrasend.ServerState
-import com.chikika.ultrasend.core.IncomingFileRequest
 import com.chikika.ultrasend.util.formatBytes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +58,7 @@ internal class TransferLiveUpdate(private val context: Context) {
         when {
             incoming != null -> {
                 key = "incoming:${incoming.request.sessionId}"
-                builder = incomingBuilder(incoming.request)
+                builder = incomingBuilder(incoming)
             }
             completion != null && now < completionUntil -> {
                 key = "completed:$completion"
@@ -182,7 +181,10 @@ internal class TransferLiveUpdate(private val context: Context) {
         )
     }
 
-    private fun incomingBuilder(request: IncomingFileRequest): NotificationCompat.Builder {
+    private fun incomingBuilder(incoming: IncomingPrompt): NotificationCompat.Builder {
+        val request = incoming.request
+        val message = incoming.message
+        val isMessage = message != null
         val names = request.files.values
             .sortedBy { it.fileName.lowercase() }
             .take(5)
@@ -200,8 +202,16 @@ internal class TransferLiveUpdate(private val context: Context) {
                 .putExtra(IncomingNotifier.EXTRA_FULL_SCREEN_INCOMING, true),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        return baseBuilder(
-            context.getString(R.string.notif_incoming_title),
+        val title = context.getString(
+            if (isMessage) R.string.notif_incoming_message_title else R.string.notif_incoming_title
+        )
+        val bigText = if (isMessage) {
+            message!!
+        } else {
+            context.getString(R.string.notif_incoming_big, count, names)
+        }
+        val builder = baseBuilder(
+            title,
             context.getString(R.string.notif_incoming_text, request.sender.alias),
             context.getString(R.string.notif_live_incoming_chip),
             NotificationCompat.CATEGORY_CALL,
@@ -216,21 +226,21 @@ internal class TransferLiveUpdate(private val context: Context) {
             // able to sound/vibrate so the user actually notices the new files.
             .setSilent(false)
             .setFullScreenIntent(openFullScreen, true)
-            .setStyle(
-                NotificationCompat.BigTextStyle().bigText(
-                    context.getString(R.string.notif_incoming_big, count, names)
-                )
-            )
-            .addAction(
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
+        // A message has no Accept/Decline actions; its page handles copy/close.
+        if (!isMessage) {
+            builder.addAction(
                 0,
                 context.getString(R.string.notif_action_decline),
                 IncomingNotifier.actionIntent(context, request.sessionId, IncomingNotifier.ACTION_DECLINE),
             )
-            .addAction(
+            builder.addAction(
                 0,
                 context.getString(R.string.notif_action_accept),
                 IncomingNotifier.actionIntent(context, request.sessionId, IncomingNotifier.ACTION_ACCEPT),
             )
+        }
+        return builder
     }
 
     private fun progressBuilder(active: List<TransferSession>): NotificationCompat.Builder {

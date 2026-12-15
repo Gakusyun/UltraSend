@@ -40,7 +40,7 @@ class IncomingNotifier(private val context: Context) {
      * while the UI is resumed, or the notification otherwise. False means
      * neither is available, so the caller should fail fast.
      */
-    fun showIncoming(request: IncomingFileRequest): Boolean {
+    fun showIncoming(request: IncomingFileRequest, message: String? = null): Boolean {
         // The in-app prompt is already on screen; a heads-up notification on
         // top of it is redundant (and was reported as showing both at once).
         if (uiResumed) return true
@@ -64,6 +64,7 @@ class IncomingNotifier(private val context: Context) {
             request.files.size,
             request.files.size,
         )
+        val isMessage = message != null
         val openApp = PendingIntent.getActivity(
             context,
             request.sessionId.hashCode(),
@@ -82,22 +83,29 @@ class IncomingNotifier(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val title = context.getString(
+            if (isMessage) R.string.notif_incoming_message_title else R.string.notif_incoming_title
+        )
+        val bigText = if (isMessage) {
+            message!!
+        } else {
+            context.getString(R.string.notif_incoming_big, count, names)
+        }
         val builder = NotificationCompat.Builder(context, CHANNEL_INCOMING)
             .setSmallIcon(R.drawable.ic_stat_ultrasend)
-            .setContentTitle(context.getString(R.string.notif_incoming_title))
+            .setContentTitle(title)
             .setContentText(context.getString(R.string.notif_incoming_text, request.sender.alias))
-            .setStyle(
-                NotificationCompat.BigTextStyle().bigText(
-                    context.getString(R.string.notif_incoming_big, count, names)
-                )
-            )
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setFullScreenIntent(fullScreenIntent, true)
             .setAutoCancel(true)
             .setContentIntent(openApp)
-            .addAction(0, context.getString(R.string.notif_action_decline), declineIntent)
-            .addAction(0, context.getString(R.string.notif_action_accept), acceptIntent)
+        // A message has no Accept/Decline: Copy/Open/Close happen on the page.
+        if (!isMessage) {
+            builder.addAction(0, context.getString(R.string.notif_action_decline), declineIntent)
+            builder.addAction(0, context.getString(R.string.notif_action_accept), acceptIntent)
+        }
 
         val notification = builder.build()
 

@@ -1,5 +1,6 @@
 package com.chikika.ultrasend.data
 
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -13,6 +14,7 @@ import com.chikika.ultrasend.R
 import com.chikika.ultrasend.core.FileDto
 import com.chikika.ultrasend.core.IncomingFileRequest
 import com.chikika.ultrasend.core.LocalSendServer
+import com.chikika.ultrasend.core.MAX_MESSAGE_PREVIEW_BYTES
 import com.chikika.ultrasend.core.PeerClient
 import com.chikika.ultrasend.core.PeerContactKind
 import com.chikika.ultrasend.core.PeerDevice
@@ -20,6 +22,9 @@ import com.chikika.ultrasend.core.PrepareResult
 import com.chikika.ultrasend.core.PrepareUploadRequestDto
 import com.chikika.ultrasend.core.RegisterDto
 import com.chikika.ultrasend.core.UploadResult
+import com.chikika.ultrasend.core.extractMessagePreview
+import com.chikika.ultrasend.core.newTextFileName
+import com.chikika.ultrasend.core.sha256Hex
 import com.chikika.ultrasend.util.sanitizeFileName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -39,8 +44,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -48,6 +55,8 @@ import java.util.concurrent.ConcurrentHashMap
 data class IncomingPrompt(
     val request: IncomingFileRequest,
     val responder: CompletableDeferred<Set<String>?>,
+    /** Non-null when this is an inline LocalSend text message. */
+    val message: String? = null,
 )
 
 data class PinPrompt(
@@ -55,6 +64,28 @@ data class PinPrompt(
     val peerName: String,
     val attempt: Int,
 )
+
+/**
+ * One item to send. A normal file is backed by a content [uri]; an inline text
+ * message is backed by in-memory [bytes] and carries the text in [preview].
+ * Both go through the same prepare-upload/upload state machine.
+ */
+private data class OutgoingItem(
+    val uri: Uri?,
+    val bytes: ByteArray?,
+    val name: String,
+    val size: Long,
+    val mime: String,
+    val preview: String? = null,
+) {
+    val isMessage: Boolean get() = preview != null
+
+    fun openStream(resolver: ContentResolver): InputStream? =
+        bytes?.let { ByteArrayInputStream(it) } ?: uri?.let { resolver.openInputStream(it) }
+
+    suspend fun checksum(client: PeerClient, resolver: ContentResolver): String? =
+        bytes?.let(::sha256Hex) ?: uri?.let { client.sha256(resolver, it) }
+}
 
 /**
  * Owns both sides of transfers: answers prepare-upload, stores incoming files,
@@ -131,6 +162,9 @@ class TransferManager(
 
     override suspend fun onPrepareUpload(request: IncomingFileRequest): Set<String>? {
         val shownFiles = request.files.values.sortedBy { it.fileName.lowercase() }
+        // Mirrors LocalSend's isMessageRequestOf/extractMessagePreview: a
+        // single text file with an inline preview is a message, not a file.
+        val message = extractMessagePreview(request.files)
         val transferId = UUID.randomUUID().toString()
         addSession(
             TransferSession(
@@ -143,11 +177,14 @@ class TransferManager(
                     TransferFile(it.id, it.fileName, it.size, it.fileType)
                 },
                 sessionId = request.sessionId,
+                message = message,
             )
         )
         val fromFavorite = request.senderFingerprint?.let { favorites.contains(it) } == true
-        val autoAccept = settings.quickSave.value ||
-            (fromFavorite && settings.autoAcceptFavorites.value)
+        // LocalSend disables quick-save and favorites auto-accept for messages,
+        // so an inline message never lands in Downloads as a .txt file.
+        val autoAccept = message == null &&
+            (settings.quickSave.value || (fromFavorite && settings.autoAcceptFavorites.value))
         if (autoAccept && pin.isNullOrEmpty()) {
             receiving[request.sessionId] = ReceivingSession(
                 id = request.sessionId,
@@ -158,8 +195,8 @@ class TransferManager(
             return request.files.keys
         }
         val responder = CompletableDeferred<Set<String>?>()
-        _incoming.value = IncomingPrompt(request, responder)
-        val promptVisible = notifier.showIncoming(request)
+        _incoming.value = IncomingPrompt(request, responder, message)
+        val promptVisible = notifier.showIncoming(request, message)
         val decision = try {
             // Without a visible prompt (neither dialog nor notification) the
             // sender would otherwise hang for two minutes with no way to answer.
@@ -179,6 +216,23 @@ class TransferManager(
                 )
             }
             return null
+        }
+        if (message != null) {
+            // The text arrived in `preview`; accepting zero files makes the
+            // server reply 204 and no upload/save happens. Force the empty set
+            // even if a responder returned something (defensive).
+            updateSession(transferId) {
+                it.copy(
+                    status = TransferStatus.COMPLETED,
+                    files = it.files.map { file ->
+                        file.copy(status = TransferFileStatus.DONE, progress = file.size)
+                    },
+                )
+            }
+            // A PIN guards a single session; the message path never reaches
+            // finishReceiving(), so rotate it here.
+            settings.refreshPin()
+            return emptySet()
         }
         if (decision.isEmpty()) {
             updateSession(transferId) { it.copy(status = TransferStatus.DECLINED, error = TransferError.NO_FILES) }
@@ -308,21 +362,64 @@ class TransferManager(
 
     // ---- outgoing ----
 
-    /** Starts an outgoing transfer and returns its ID, or null if there are no files. */
+    /** Starts an outgoing file transfer and returns its ID, or null if there are no files. */
     fun send(peer: PeerDevice, uris: List<Uri>, initialPin: String? = null): String? {
         if (uris.isEmpty()) return null
-        rememberPeer(peer)
-        val transferId = UUID.randomUUID().toString()
         // ContentResolver queries and descriptor opens must not run on the
         // caller's thread (a Compose click handler).
-        val job = scope.launch {
-            val files = uris.map { uri ->
+        return launchOutgoing(peer, initialPin) {
+            uris.map { uri ->
                 val (name, size) = client.fileMetadata(resolver, uri)
-                TransferFile(
-                    id = UUID.randomUUID().toString(),
+                OutgoingItem(
+                    uri = uri,
+                    bytes = null,
                     name = name,
                     size = size,
                     mime = resolver.getType(uri) ?: "application/octet-stream",
+                )
+            }
+        }
+    }
+
+    /**
+     * Sends a text message the LocalSend way: one `<uuid>.txt` file whose
+     * UTF-8 bytes are uploaded normally and whose `preview` carries the text.
+     * Above the inline limit the preview is omitted and the peer treats it as
+     * a regular `.txt` file.
+     */
+    fun sendText(peer: PeerDevice, text: String, initialPin: String? = null): String? {
+        if (text.isEmpty()) return null
+        return launchOutgoing(peer, initialPin) {
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            listOf(
+                OutgoingItem(
+                    uri = null,
+                    bytes = bytes,
+                    name = newTextFileName(),
+                    size = bytes.size.toLong(),
+                    mime = "text/plain",
+                    preview = text.takeIf { bytes.size <= MAX_MESSAGE_PREVIEW_BYTES },
+                )
+            )
+        }
+    }
+
+    private fun launchOutgoing(
+        peer: PeerDevice,
+        initialPin: String?,
+        buildItems: suspend () -> List<OutgoingItem>,
+    ): String? {
+        rememberPeer(peer)
+        val transferId = UUID.randomUUID().toString()
+        val job = scope.launch {
+            val items = buildItems()
+            if (items.isEmpty()) return@launch
+            val files = items.map {
+                TransferFile(
+                    id = UUID.randomUUID().toString(),
+                    name = it.name,
+                    size = it.size,
+                    mime = it.mime,
                 )
             }
             addSession(
@@ -333,10 +430,11 @@ class TransferManager(
                     peerFingerprint = peer.fingerprint,
                     status = TransferStatus.PREPARING,
                     files = files,
+                    message = items.firstOrNull { it.isMessage }?.preview,
                 )
             )
             try {
-                runSend(transferId, peer, uris, files, initialPin)
+                runSend(transferId, peer, items, files, initialPin)
             } catch (e: CancellationException) {
                 updateSession(transferId) { it.copy(status = TransferStatus.CANCELLED) }
                 throw e
@@ -352,20 +450,24 @@ class TransferManager(
     private suspend fun runSend(
         transferId: String,
         peer: PeerDevice,
-        uris: List<Uri>,
+        items: List<OutgoingItem>,
         files: List<TransferFile>,
         initialPin: String?,
     ) {
-        val dtos = files.mapIndexed { index, file ->
+        val dtos = items.mapIndexed { index, item ->
             FileDto(
-                id = file.id,
-                fileName = file.name,
-                size = file.size,
-                fileType = file.mime,
-                sha256 = client.sha256(resolver, uris[index]),
+                id = files[index].id,
+                fileName = item.name,
+                size = item.size,
+                fileType = item.mime,
+                sha256 = item.checksum(client, resolver),
+                preview = item.preview,
             )
         }.associateBy { it.id }
         val payload = PrepareUploadRequestDto(localInfo(), dtos)
+        // A 204 means "no files accepted". For a message that is success: the
+        // receiver already got the text in `preview`. For files it is a decline.
+        val messageSent = items.any { it.isMessage }
 
         var pin = initialPin
         var attempt = 0
@@ -415,13 +517,24 @@ class TransferManager(
                     return
                 }
                 PrepareResult.NoContent -> {
-                    updateSession(transferId) {
-                        it.copy(status = TransferStatus.DECLINED, error = TransferError.NO_FILES)
+                    if (messageSent) {
+                        updateSession(transferId) {
+                            it.copy(
+                                status = TransferStatus.COMPLETED,
+                                files = it.files.map { file ->
+                                    file.copy(status = TransferFileStatus.DONE, progress = file.size)
+                                },
+                            )
+                        }
+                    } else {
+                        updateSession(transferId) {
+                            it.copy(status = TransferStatus.DECLINED, error = TransferError.NO_FILES)
+                        }
                     }
                     return
                 }
                 is PrepareResult.Accepted -> {
-                    uploadAccepted(transferId, peer, uris, files, result)
+                    uploadAccepted(transferId, peer, items, files, result)
                     return
                 }
             }
@@ -431,14 +544,14 @@ class TransferManager(
     private suspend fun uploadAccepted(
         transferId: String,
         peer: PeerDevice,
-        uris: List<Uri>,
+        items: List<OutgoingItem>,
         files: List<TransferFile>,
         accepted: PrepareResult.Accepted,
     ) {
         sendSessions[accepted.sessionId] = transferId
-        // The receiver may accept only a subset; keep files and URIs paired
+        // The receiver may accept only a subset; keep items and files paired
         // and drop the rest so the UI does not report them as transferred.
-        val pairs = uris.zip(files).filter { (_, file) -> accepted.tokens.containsKey(file.id) }
+        val pairs = items.zip(files).filter { (_, file) -> accepted.tokens.containsKey(file.id) }
         updateSession(transferId) {
             it.copy(
                 status = TransferStatus.ACTIVE,
@@ -451,10 +564,10 @@ class TransferManager(
         // needed to change. A semaphore keeps the connection count bounded.
         val permits = Semaphore(MAX_PARALLEL_UPLOADS)
         val results = coroutineScope {
-            pairs.map { (uri, file) ->
+            pairs.map { (item, file) ->
                 async(Dispatchers.IO) {
                     permits.withPermit {
-                        uploadOne(transferId, peer, accepted.sessionId, uri, file, accepted.tokens.getValue(file.id))
+                        uploadOne(transferId, peer, accepted.sessionId, item, file, accepted.tokens.getValue(file.id))
                     }
                 }
             }.awaitAll()
@@ -483,11 +596,11 @@ class TransferManager(
         transferId: String,
         peer: PeerDevice,
         sessionId: String,
-        uri: Uri,
+        item: OutgoingItem,
         file: TransferFile,
         token: String,
     ): UploadResult {
-        val input = runCatching { resolver.openInputStream(uri) }.getOrNull()
+        val input = runCatching { item.openStream(resolver) }.getOrNull()
             ?: run {
                 updateFile(transferId, file.id) { it.copy(status = TransferFileStatus.FAILED) }
                 return UploadResult.Failed("Cannot open ${file.name}")
@@ -698,6 +811,7 @@ class TransferManager(
                 },
                 timestamp = session.startedAt,
                 error = session.error?.name?.lowercase(),
+                message = session.message,
             )
         )
     }
