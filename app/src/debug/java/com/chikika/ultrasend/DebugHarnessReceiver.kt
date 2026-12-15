@@ -29,11 +29,16 @@ class DebugHarnessReceiver : BroadcastReceiver() {
                 val transfers = container.transfers.transfers.value.joinToString { session ->
                     "${session.id}:${session.status}"
                 }
+                container.prepareIdentity()
                 Log.i(
                     TAG,
                     "self=${container.fingerprint.value} state=${container.serverState.value} " +
                         "peers=[$peers] transfers=[$transfers]",
                 )
+                runCatching {
+                    File(context.getExternalFilesDir(null), "fingerprint.txt")
+                        .writeText(container.fingerprint.value)
+                }
             }
 
             ACTION_SHARE -> {
@@ -46,8 +51,12 @@ class DebugHarnessReceiver : BroadcastReceiver() {
                     "${BuildConfig.APPLICATION_ID}.files",
                     file,
                 )
+                val expected = sha256Hex(file.readBytes())
+                runCatching {
+                    File(context.getExternalFilesDir(null), "share-sha256.txt").writeText(expected)
+                }
                 container.startWebShare(listOf(uri)) { ok ->
-                    Log.i(TAG, "share=$ok state=${container.webShare.value} sha256=${sha256Hex(file.readBytes())}")
+                    Log.i(TAG, "share=$ok state=${container.webShare.value} sha256=$expected")
                 }
             }
 

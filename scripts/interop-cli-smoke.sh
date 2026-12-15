@@ -16,11 +16,12 @@ mapfile -t SERIALS < <(adb devices | awk 'NR > 1 && $2 == "device" {print $1}')
 [[ ${#SERIALS[@]} -ge 1 ]] || { echo "No adb device" >&2; exit 1; }
 DEV="${SERIALS[0]}"
 DEVICE_IP=$(adb -s "$DEV" shell ip -4 addr show wlan0 | awk '/inet / {print $2}' | cut -d/ -f1)
-CLI_IP=$(hostname -I | awk '{print $1}')
+CLI_IP=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -v '^127\.' | head -1)
 echo "Device: $DEVICE_IP   CLI: $CLI_IP"
 
 # Backup the app prefs and CLI paired store; restore on exit.
 PREFS_BAK=$(mktemp); PAIRED="$CLI_CONFIG/paired-v2.json"; PAIRED_BAK=$(mktemp)
+SRC=""; FOUND=""
 adb -s "$DEV" shell run-as "$PKG" cat shared_prefs/ultrasend.xml > "$PREFS_BAK" || true
 [[ -f "$PAIRED" ]] && cp "$PAIRED" "$PAIRED_BAK" || : > "$PAIRED_BAK"
 restore() {
@@ -28,7 +29,7 @@ restore() {
   adb -s "$DEV" push "$PREFS_BAK" /data/local/tmp/us-prefs.xml >/dev/null 2>&1 || true
   adb -s "$DEV" shell run-as "$PKG" cp /data/local/tmp/us-prefs.xml shared_prefs/ultrasend.xml >/dev/null 2>&1 || true
   if [[ -s "$PAIRED_BAK" ]]; then cp "$PAIRED_BAK" "$PAIRED"; else rm -f "$PAIRED"; fi
-  rm -f "$PREFS_BAK" "$PAIRED_BAK" "$SRC" "$FOUND" 2>/dev/null || true
+  rm -f "$PREFS_BAK" "$PAIRED_BAK" "${SRC:-}" "${FOUND:-}" 2>/dev/null || true
 }
 trap restore EXIT
 
@@ -57,12 +58,11 @@ GOT=$(adb -s "$DEV" shell sha256sum "/sdcard/Download/UltraSend/$NAME" 2>/dev/nu
 [[ "$GOT" == "$EXPECTED" ]] && echo "OK: checksum $GOT" || { echo "FAIL: $GOT != $EXPECTED"; tail -10 /tmp/us-cli-send.log; exit 1; }
 
 echo "== UltraSend -> CLI (paired auto-accept) =="
-FINGERPRINT=$(adb logcat -d -s DebugHarness | grep -o 'self=[A-F0-9]*' | tail -1 | cut -d= -f2)
-if [[ -z "$FINGERPRINT" ]]; then
-  adb -s "$DEV" shell am broadcast -n "$RECEIVER" -a "$BASE.DUMP" >/dev/null
-  sleep 2
-  FINGERPRINT=$(adb logcat -d -s DebugHarness | grep -o 'self=[A-F0-9]*' | tail -1 | cut -d= -f2)
-fi
+adb -s "$DEV" shell am broadcast -n "$RECEIVER" -a "$BASE.DUMP" >/dev/null || true
+sleep 3
+FINGERPRINT=$(adb -s "$DEV" shell cat "/sdcard/Android/data/$PKG/files/fingerprint.txt" 2>/dev/null | tr -d '\r' || true)
+[[ -n "$FINGERPRINT" ]] || { echo "FAIL: could not read UltraSend fingerprint"; exit 1; }
+echo "UltraSend fingerprint: $FINGERPRINT"
 cat > "$PAIRED" <<JSON
 {"version":1,"devices":{"$FINGERPRINT":{"alias":"ultrasend","channels":[{"host":"$DEVICE_IP","port":53317,"protocol":"HTTPS"}]}}}
 JSON
@@ -83,7 +83,7 @@ FILE_ID=$(printf '%s' "$BODY" | python3 -c 'import json,sys; print(next(iter(jso
 curl -sk --cert "$IDENTITY" --key "$IDENTITY" \
   "https://$DEVICE_IP:53317/api/localsend/v2/download?sessionId=$CLI_IP&fileId=$FILE_ID" \
   -o /tmp/us-download-probe.txt
-EXPECTED=$(adb -s "$DEV" logcat -d -s DebugHarness | grep -o 'sha256=[A-F0-9]*' | tail -1 | cut -d= -f2)
+EXPECTED=$(adb -s "$DEV" shell cat "/sdcard/Android/data/$PKG/files/share-sha256.txt" 2>/dev/null | tr -d '\r' || true)
 GOT=$(sha256sum /tmp/us-download-probe.txt | awk '{print $1}')
 [[ "${GOT^^}" == "$EXPECTED" ]] && echo "OK: download checksum $GOT" || echo "WARN: $GOT vs $EXPECTED"
 
