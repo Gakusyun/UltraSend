@@ -9,7 +9,10 @@ import com.chikika.ultrasend.R
 import com.chikika.ultrasend.util.sanitizeFileName
 import com.chikika.ultrasend.core.http.RequestRateLimiter
 import com.chikika.ultrasend.core.http.WebLimits
-import com.chikika.ultrasend.core.http.htmlLang
+import com.chikika.ultrasend.core.http.newPairingToken
+import com.chikika.ultrasend.core.http.selectBrowserLanguage
+import com.chikika.ultrasend.core.http.withBrowserLocale
+import com.chikika.ultrasend.core.http.sessionCookie
 import com.chikika.ultrasend.core.http.htmlPage
 import com.chikika.ultrasend.core.http.parseCookies
 import com.chikika.ultrasend.core.http.parseRequest
@@ -98,7 +101,7 @@ class WebReceiveServer(
         }
     )
     private val permits = Semaphore(6)
-    private val authorized = ConcurrentHashMap.newKeySet<String>()
+    private val sessionTokens = ConcurrentHashMap.newKeySet<String>()
     private val received = ConcurrentHashMap<String, ReceivedFile>()
     private val limiter = RequestRateLimiter()
     private val activeUploads = java.util.concurrent.atomic.AtomicInteger(0)
@@ -141,6 +144,7 @@ class WebReceiveServer(
     fun stop() {
         runCatching { socket?.close() }.onFailure { }
         socket = null
+        sessionTokens.clear()
         scope.cancel()
     }
 
@@ -173,45 +177,58 @@ class WebReceiveServer(
                 val path = request.path
                 val query = request.query
                 val headers = request.headers
-                val cookies = parseCookies(headers["cookie"])
-                val existing = cookies["ultrasend_receive"]
+                val language = selectBrowserLanguage(headers["accept-language"])
+                val pageContext = context.withBrowserLocale(language)
+                val jar = parseCookies(headers["cookie"])
+                val existing = jar["ultrasend_receive"]
                 val clientId = existing ?: UUID.randomUUID().toString()
-                val cookie = if (existing == null) {
-                    "Set-Cookie: ultrasend_receive=$clientId; Path=/; Max-Age=86400; SameSite=Lax\r\n"
-                } else ""
+                val cookies = StringBuilder()
+                if (existing == null) {
+                    cookies.append(sessionCookie("ultrasend_receive", clientId, 86400))
+                }
+                val sessionToken = jar["ultrasend_session"]
                 val pin = pinProvider()
-                val unlocked = pin.isNullOrEmpty() || authorized.contains(clientId)
-                if (!pin.isNullOrEmpty() && query["pin"] == pin) authorized.add(clientId)
+                var unlocked = pin.isNullOrEmpty() ||
+                    (sessionToken != null && sessionTokens.contains(sessionToken))
+                // A correct PIN is exchanged for an HttpOnly session token; the
+                // 6-digit value is never sent again after the first request.
+                if (!pin.isNullOrEmpty() && query["pin"] == pin) {
+                    val token = newPairingToken()
+                    sessionTokens.add(token)
+                    cookies.append(sessionCookie("ultrasend_session", token, 86400))
+                    unlocked = true
+                }
+                val header = cookies.toString()
 
                 when {
                     method == "GET" && path == "/" -> {
                         if (unlocked) {
-                            respondHtml(output, 200, pageHtml(), cookie)
+                            respondHtml(output, 200, pageHtml(pageContext, language), header)
                         } else {
-                            respondHtml(output, 200, pinHtml(null), cookie)
+                            respondHtml(output, 200, pinHtml(pageContext, language, null), header)
                         }
                     }
                     method == "GET" && path == "/pin" -> {
                         val submitted = query["pin"].orEmpty()
                         val tooMany = limiter.failCount(clientIp) > WebLimits.MAX_ATTEMPTS
                         when {
-                            tooMany -> respondHtml(output, 429, pinHtml(context.getString(R.string.web_receive_too_many)), cookie)
-                            submitted == pin -> respondRedirect(output, "/", cookie)
-                            else -> respondHtml(output, 403, pinHtml(context.getString(R.string.web_pair_invalid)), cookie)
+                            tooMany -> respondHtml(output, 429, pinHtml(pageContext, language, pageContext.getString(R.string.web_receive_too_many)), header)
+                            submitted == pin -> respondRedirect(output, "/", header)
+                            else -> respondHtml(output, 403, pinHtml(pageContext, language, pageContext.getString(R.string.web_pair_invalid)), header)
                         }
                     }
-                    method == "GET" && path == "/received" -> respondJson(output, receivedJson(clientId), cookie)
+                    method == "GET" && path == "/received" -> respondJson(output, receivedJson(clientId), header)
                     method == "POST" && path == "/upload" -> {
                         if (!unlocked) {
                             respondJson(
                                 output,
                                 "{\"ok\":false,\"error\":\"unauthorized\"}",
-                                cookie,
+                                header,
                                 status = 401,
                             )
                             return
                         }
-                        handleUpload(output, input, headers, query, clientId, cookie)
+                        handleUpload(output, input, headers, query, clientId, header)
                     }
                     else -> respondEmpty(output, 404)
                 }
@@ -327,22 +344,22 @@ class WebReceiveServer(
         return "{\"files\":[$body]}"
     }
 
-    private fun pageHtml(): String {
-        val title = context.getString(R.string.web_receive_page_title)
-        val heading = context.getString(
+    private fun pageHtml(ctx: Context, lang: String): String {
+        val title = ctx.getString(R.string.web_receive_page_title)
+        val heading = ctx.getString(
             R.string.web_receive_page_heading,
-            TextUtils.htmlEncode(alias.ifBlank { context.getString(R.string.unknown_device) }),
+            TextUtils.htmlEncode(alias.ifBlank { ctx.getString(R.string.unknown_device) }),
         )
-        val hint = context.getString(R.string.web_receive_page_hint)
-        val pick = context.getString(R.string.web_receive_pick)
-        val drop = context.getString(R.string.web_receive_drop)
-        val sending = context.getString(R.string.web_receive_uploading)
-        val done = context.getString(R.string.web_receive_done)
-        val failed = context.getString(R.string.web_receive_failed)
-        val rejected = context.getString(R.string.web_receive_rejected)
-        val footer = context.getString(R.string.web_share_page_footer)
+        val hint = ctx.getString(R.string.web_receive_page_hint)
+        val pick = ctx.getString(R.string.web_receive_pick)
+        val drop = ctx.getString(R.string.web_receive_drop)
+        val sending = ctx.getString(R.string.web_receive_uploading)
+        val done = ctx.getString(R.string.web_receive_done)
+        val failed = ctx.getString(R.string.web_receive_failed)
+        val rejected = ctx.getString(R.string.web_receive_rejected)
+        val footer = ctx.getString(R.string.web_share_page_footer)
         return htmlPage(
-            lang = htmlLang(context),
+            lang = lang,
             title = title,
             body = """
                 <h1>$heading</h1>
@@ -462,16 +479,16 @@ class WebReceiveServer(
         )
     }
 
-    private fun pinHtml(error: String?): String {
-        val title = context.getString(R.string.web_receive_pin_title)
-        val hint = context.getString(R.string.web_receive_pin_hint)
-        val label = context.getString(R.string.web_pair_code)
-        val connect = context.getString(R.string.web_pair_connect)
+    private fun pinHtml(ctx: Context, lang: String, error: String?): String {
+        val title = ctx.getString(R.string.web_receive_pin_title)
+        val hint = ctx.getString(R.string.web_receive_pin_hint)
+        val label = ctx.getString(R.string.web_pair_code)
+        val connect = ctx.getString(R.string.web_pair_connect)
         val errorHtml = error?.let {
             "<p class=\"error\">${TextUtils.htmlEncode(it)}</p>"
         }.orEmpty()
         return htmlPage(
-            lang = htmlLang(context),
+            lang = lang,
             title = title,
             body = """
                 <h1>$title</h1>

@@ -7,7 +7,11 @@ import android.util.Log
 import com.chikika.ultrasend.R
 import com.chikika.ultrasend.core.http.RequestRateLimiter
 import com.chikika.ultrasend.core.http.WebLimits
-import com.chikika.ultrasend.core.http.htmlLang
+import com.chikika.ultrasend.core.http.OneTimeTokens
+import com.chikika.ultrasend.core.http.newPairingToken
+import com.chikika.ultrasend.core.http.selectBrowserLanguage
+import com.chikika.ultrasend.core.http.withBrowserLocale
+import com.chikika.ultrasend.core.http.sessionCookie
 import com.chikika.ultrasend.core.http.htmlPage
 import com.chikika.ultrasend.core.http.parseCookies
 import com.chikika.ultrasend.core.http.parseRequest
@@ -66,6 +70,11 @@ class WebShareServer(
     )
 
     val code: String = (100_000 + SecureRandom().nextInt(900_000)).toString()
+    /** High-entropy, single-use token carried by the QR pairing link. */
+    val pairToken: String = newPairingToken()
+
+    private val tokenConsumers = OneTimeTokens()
+    private val sessionTokens = ConcurrentHashMap<String, String>()
 
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
@@ -111,7 +120,7 @@ class WebShareServer(
 
     fun indexUrl(host: String): String = "http://${formatHostForUrl(host)}:$port/"
 
-    fun pairUrl(host: String): String = "http://${formatHostForUrl(host)}:$port/pair?code=$code"
+    fun pairUrl(host: String): String = "http://${formatHostForUrl(host)}:$port/pair?token=$pairToken"
 
     fun approve(clientId: String) {
         pending.remove(clientId)
@@ -130,6 +139,7 @@ class WebShareServer(
     fun stop() {
         runCatching { socket?.close() }.onFailure { }
         socket = null
+        sessionTokens.clear()
         pending.clear()
         publishPending()
         scope.cancel()
@@ -153,58 +163,77 @@ class WebShareServer(
                 val path = request.path
                 val query = request.query
                 val headers = request.headers
+                // Page text follows the browser's language, not the app's.
+                val language = selectBrowserLanguage(headers["accept-language"])
+                val pageContext = context.withBrowserLocale(language)
                 if (method != "GET" && method != "HEAD") {
                     respondEmpty(output, 405)
                     return
                 }
-                val cookieClient = parseCookies(headers["cookie"])["ultrasend_client"]
+                val jar = parseCookies(headers["cookie"])
+                val cookieClient = jar["ultrasend_client"]
                 val clientId = cookieClient ?: UUID.randomUUID().toString()
-                val cookie = if (cookieClient == null) {
-                    "Set-Cookie: ultrasend_client=$clientId; Path=/; Max-Age=86400; SameSite=Lax\r\n"
-                } else ""
-                val pairCode = query["code"]
-                if (pairCode != null && pairCode == code) {
+                val cookies = StringBuilder()
+                if (cookieClient == null) {
+                    cookies.append(sessionCookie("ultrasend_client", clientId, 86400))
+                }
+                val sessionToken = jar["ultrasend_session"]
+                val effectiveId = sessionToken?.let { sessionTokens[it] } ?: clientId
+
+                // The QR link carries a one-time token; consuming it authorizes
+                // this browser and issues an HttpOnly session cookie so the
+                // token is never sent again. The 6-digit code remains manual.
+                val token = query["token"]
+                val tokenAccepted = token != null && tokenConsumers.consume(token)
+                if (tokenAccepted) {
+                    val newSession = newPairingToken()
+                    sessionTokens[newSession] = clientId
+                    cookies.append(sessionCookie("ultrasend_session", newSession, 86400))
                     approve(clientId)
                 }
-                val authorized = approved.contains(clientId)
+                val pairCode = query["code"]
+                val codeAccepted = pairCode != null && pairCode == code
+                if (codeAccepted) approve(clientId)
+                val header = cookies.toString()
+                val authorized = approved.contains(effectiveId) || approved.contains(clientId)
 
                 when {
                     path == "/" -> {
                         if (authorized) {
-                            respondHtml(output, 200, indexHtml(), cookie)
+                            respondHtml(output, 200, indexHtml(pageContext, language), header)
                         } else {
-                            respondHtml(output, 200, pairingHtml(clientId, null, false), cookie)
+                            respondHtml(output, 200, pairingHtml(pageContext, language, clientId, null, false), header)
                         }
                     }
                     path == "/pair" -> {
-                        val submitted = pairCode ?: ""
                         when {
-                            submitted == code -> respondRedirect(output, "/", cookie)
+                            codeAccepted || tokenAccepted || authorized ->
+                                respondRedirect(output, "/", header)
                             limiter.failCount(clientIp) > WebLimits.MAX_ATTEMPTS ->
-                                respondHtml(output, 429, pairingHtml(clientId, null, true), cookie)
+                                respondHtml(output, 429, pairingHtml(pageContext, language, clientId, null, true), header)
                             else -> respondHtml(
                                 output,
                                 403,
-                                pairingHtml(clientId, context.getString(R.string.web_pair_invalid), false),
-                                cookie,
+                                pairingHtml(pageContext, language, clientId, pageContext.getString(R.string.web_pair_invalid), false),
+                                header,
                             )
                         }
                     }
                     path == "/request" -> {
                         pending[clientId] = BrowserAccessRequest(clientId, headers["user-agent"].orEmpty())
                         publishPending()
-                        respondRedirect(output, "/wait", cookie)
+                        respondRedirect(output, "/wait", header)
                     }
                     path == "/wait" -> {
                         when {
-                            authorized -> respondRedirect(output, "/", cookie)
+                            authorized -> respondRedirect(output, "/", header)
                             denied.contains(clientId) -> respondHtml(
                                 output,
                                 200,
-                                pairingHtml(clientId, context.getString(R.string.web_pair_denied_hint), false),
-                                cookie,
+                                pairingHtml(pageContext, language, clientId, pageContext.getString(R.string.web_pair_denied_hint), false),
+                                header,
                             )
-                            else -> respondHtml(output, 200, waitingHtml(), cookie)
+                            else -> respondHtml(output, 200, waitingHtml(pageContext, language), header)
                         }
                     }
                     path.startsWith("/f/") -> {
@@ -213,7 +242,7 @@ class WebShareServer(
                         if (file == null) {
                             respondEmpty(output, 404)
                         } else if (!authorized) {
-                            respondRedirect(output, "/", cookie)
+                            respondRedirect(output, "/", header)
                         } else {
                             serveFile(output, file, method == "HEAD")
                         }
@@ -264,16 +293,16 @@ class WebShareServer(
         }
     }
 
-    private fun indexHtml(): String {
-        val title = context.getString(R.string.web_share_page_title)
-        val heading = context.getString(
+    private fun indexHtml(ctx: Context, lang: String): String {
+        val title = ctx.getString(R.string.web_share_page_title)
+        val heading = ctx.getString(
             R.string.web_share_page_heading,
-            TextUtils.htmlEncode(senderAlias.ifBlank { context.getString(R.string.unknown_device) }),
+            TextUtils.htmlEncode(senderAlias.ifBlank { ctx.getString(R.string.unknown_device) }),
         )
-        val hint = context.getString(R.string.web_share_page_hint)
-        val footer = context.getString(R.string.web_share_page_footer)
+        val hint = ctx.getString(R.string.web_share_page_hint)
+        val footer = ctx.getString(R.string.web_share_page_footer)
         val total = files.sumOf { it.size }
-        val count = context.resources.getQuantityString(
+        val count = ctx.resources.getQuantityString(
             R.plurals.web_share_file_count,
             files.size,
             files.size,
@@ -290,7 +319,7 @@ class WebShareServer(
             """.trimIndent()
         }
         return htmlPage(
-            lang = htmlLang(context),
+            lang = lang,
             title = title,
             body = """
                 <h1>$heading</h1>
@@ -303,20 +332,20 @@ class WebShareServer(
         )
     }
 
-    private fun pairingHtml(clientId: String, error: String?, tooMany: Boolean): String {
-        val title = context.getString(R.string.web_pair_title)
-        val hint = context.getString(R.string.web_pair_hint)
-        val label = context.getString(R.string.web_pair_code)
-        val connect = context.getString(R.string.web_pair_connect)
-        val or = context.getString(R.string.web_pair_or)
-        val request = context.getString(R.string.web_pair_request)
+    private fun pairingHtml(ctx: Context, lang: String, clientId: String, error: String?, tooMany: Boolean): String {
+        val title = ctx.getString(R.string.web_pair_title)
+        val hint = ctx.getString(R.string.web_pair_hint)
+        val label = ctx.getString(R.string.web_pair_code)
+        val connect = ctx.getString(R.string.web_pair_connect)
+        val or = ctx.getString(R.string.web_pair_or)
+        val request = ctx.getString(R.string.web_pair_request)
         val errorHtml = when {
-            tooMany -> "<p class=\"error\">${TextUtils.htmlEncode(context.getString(R.string.web_pair_too_many))}</p>"
+            tooMany -> "<p class=\"error\">${TextUtils.htmlEncode(ctx.getString(R.string.web_pair_too_many))}</p>"
             error != null -> "<p class=\"error\">${TextUtils.htmlEncode(error)}</p>"
             else -> ""
         }
         return htmlPage(
-            lang = htmlLang(context),
+            lang = lang,
             title = title,
             body = """
                 <h1>$title</h1>
@@ -335,11 +364,11 @@ class WebShareServer(
         )
     }
 
-    private fun waitingHtml(): String {
-        val title = context.getString(R.string.web_pair_waiting)
-        val hint = context.getString(R.string.web_pair_refresh)
+    private fun waitingHtml(ctx: Context, lang: String): String {
+        val title = ctx.getString(R.string.web_pair_waiting)
+        val hint = ctx.getString(R.string.web_pair_refresh)
         return htmlPage(
-            lang = htmlLang(context),
+            lang = lang,
             title = title,
             body = """
                 <div class="card center">
