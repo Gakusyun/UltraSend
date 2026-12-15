@@ -137,9 +137,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleSharedIntent(intent: Intent?) {
+        if (intent == null) return
         val uris = extractSharedUris(intent)
         if (uris.isNotEmpty()) {
             UltraSendApp.container(this).offerSharedUris(uris)
+            return
+        }
+        // LocalSend also accepts plain text shared from other apps: one
+        // ACTION_SEND with EXTRA_TEXT rather than EXTRA_STREAM.
+        if (intent.action == Intent.ACTION_SEND) {
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let {
+                UltraSendApp.container(this).offerSharedText(it)
+            }
         }
     }
 

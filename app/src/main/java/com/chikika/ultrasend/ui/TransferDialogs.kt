@@ -21,8 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -38,20 +36,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import com.chikika.ultrasend.R
-import com.chikika.ultrasend.data.IncomingPrompt
 import com.chikika.ultrasend.data.PinPrompt
 import com.chikika.ultrasend.data.TransferDirection
 import com.chikika.ultrasend.data.TransferError
@@ -61,64 +55,36 @@ import com.chikika.ultrasend.data.TransferSession
 import com.chikika.ultrasend.data.TransferStatus
 import com.chikika.ultrasend.util.formatBytes
 
+/** LocalSend-style multiline text composer for an inline message. */
 @Composable
-internal fun IncomingDialog(prompt: IncomingPrompt, onAccept: () -> Unit, onDecline: () -> Unit) {
-    val files = remember(prompt) { prompt.request.files.values.toList() }
+internal fun MessageInputDialog(
+    initialText: String = "",
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by rememberSaveable { mutableStateOf(initialText) }
     AlertDialog(
-        onDismissRequest = onDecline,
-        properties = DialogProperties(dismissOnClickOutside = false),
-        icon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-        title = {
-            Text(pluralStringResource(R.plurals.incoming_title_files, files.size, files.size))
-        },
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.text_input_title)) },
         text = {
-            Column {
-                Text(
-                    stringResource(R.string.incoming_from, prompt.request.sender.alias),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                Column(
-                    Modifier
-                        .heightIn(max = 240.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    val sortedFiles = remember(files) { files.sortedBy { it.fileName.lowercase() } }
-                    sortedFiles.forEach { file ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Rounded.Folder,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                file.fileName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                formatBytes(file.size),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text(stringResource(R.string.text_input_hint)) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 160.dp),
+                maxLines = 10,
+            )
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(text) }, enabled = text.isNotBlank()) {
+                Text(stringResource(R.string.action_send))
             }
         },
-        confirmButton = { Button(onClick = onAccept) { Text(stringResource(R.string.action_accept)) } },
-        dismissButton = { TextButton(onClick = onDecline) { Text(stringResource(R.string.action_decline)) } },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
     )
 }
 
@@ -248,6 +214,16 @@ private fun TransferFileRow(file: TransferFile, onOpen: (() -> Unit)?) {
 
 @Composable
 internal fun transferTitle(transfer: TransferSession): String {
+    if (transfer.message != null) {
+        return stringResource(
+            if (transfer.direction == TransferDirection.SEND) {
+                R.string.transfer_message_to
+            } else {
+                R.string.transfer_message_from
+            },
+            transfer.peerName,
+        )
+    }
     return if (transfer.direction == TransferDirection.SEND) {
         stringResource(R.string.transfer_to, transfer.peerName)
     } else {
@@ -259,6 +235,27 @@ internal fun transferTitle(transfer: TransferSession): String {
 internal fun transferSummary(transfer: TransferSession): String {
     val total = transfer.files.sumOf { it.size }
     val done = transfer.files.sumOf { it.progress }
+    if (transfer.message != null) {
+        return when (transfer.status) {
+            TransferStatus.COMPLETED -> stringResource(
+                if (transfer.direction == TransferDirection.SEND) {
+                    R.string.transfer_message_sent
+                } else {
+                    R.string.transfer_message_received
+                }
+            )
+            TransferStatus.PREPARING -> stringResource(R.string.transfer_preparing)
+            TransferStatus.WAITING -> stringResource(R.string.transfer_waiting)
+            TransferStatus.WAITING_PIN -> stringResource(R.string.transfer_waiting_pin)
+            TransferStatus.DECLINED -> transfer.error?.let { errorText(it) }
+                ?: stringResource(R.string.transfer_declined)
+            TransferStatus.CANCELLED -> transfer.error?.let { errorText(it) }
+                ?: stringResource(R.string.transfer_cancelled)
+            TransferStatus.FAILED -> transfer.error?.let { errorText(it) }
+                ?: stringResource(R.string.transfer_failed)
+            else -> stringResource(R.string.transfer_active)
+        }
+    }
     return when (transfer.status) {
         TransferStatus.PREPARING -> stringResource(R.string.transfer_preparing)
         TransferStatus.WAITING -> stringResource(R.string.transfer_waiting)

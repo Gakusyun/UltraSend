@@ -264,4 +264,27 @@
     <string name="verify_icons">Icons</string>
     <string name="verify_text">Text</string>
     <string name="verify_question">Does the other device show the same content?</string>
+
+    <string name="action_send_text">Text</string>
+    <string name="action_send_clipboard">Clipboard</string>
+    <string name="action_copy">Copy</string>
+    <string name="text_input_title">Type a message</string>
+    <string name="text_input_hint">Message</string>
+    <string name="snack_clipboard_empty">No text on the clipboard</string>
+    <string name="snack_text_copied">Copied to clipboard</string>
+    <string name="snack_cannot_open_link">No app can open this link</string>
+
+    <string name="receive_subtitle_message">Sent you a message:</string>
+    <string name="receive_subtitle_link">Sent you a link:</string>
+    <string name="notif_incoming_message_title">Incoming message</string>
+
+    <string name="transfer_message_to">Message to %1$s</string>
+    <string name="transfer_message_from">Message from %1$s</string>
+    <string name="transfer_message_sent">Message sent</string>
+    <string name="transfer_message_received">Message received</string>
+
+    <plurals name="receive_subtitle_files">
+        <item quantity="one">Wants to send you %1$d file</item>
+        <item quantity="other">Wants to send you %1$d files</item>
+    </plurals>
 </resources>

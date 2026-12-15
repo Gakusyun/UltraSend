@@ -112,6 +112,10 @@ class AppContainer(context: Context) {
     private val _pendingShare = MutableStateFlow<List<Uri>>(emptyList())
     val pendingShare: StateFlow<List<Uri>> = _pendingShare.asStateFlow()
 
+    /** Plain text handed to us by ACTION_SEND (text/plain). */
+    private val _pendingSharedText = MutableStateFlow<String?>(null)
+    val pendingSharedText: StateFlow<String?> = _pendingSharedText.asStateFlow()
+
     private val _webShare = MutableStateFlow<WebShareState?>(null)
     val webShare: StateFlow<WebShareState?> = _webShare.asStateFlow()
 
@@ -358,6 +362,14 @@ class AppContainer(context: Context) {
 
     fun consumeSharedUris() {
         _pendingShare.value = emptyList()
+    }
+
+    fun offerSharedText(text: String) {
+        if (text.isNotBlank()) _pendingSharedText.value = text
+    }
+
+    fun consumeSharedText() {
+        _pendingSharedText.value = null
     }
 
     // ---- browser sharing ----

@@ -225,8 +225,14 @@ private fun HistoryRow(entry: HistoryEntry, time: String, onClick: () -> Unit) {
         },
         supportingContent = {
             Text(
-                pluralStringResource(R.plurals.history_file_count, entry.files.size, entry.files.size) +
-                    " · " + formatBytes(entry.totalBytes),
+                if (entry.message != null) {
+                    stringResource(
+                        if (entry.isSend) R.string.transfer_message_sent else R.string.transfer_message_received
+                    )
+                } else {
+                    pluralStringResource(R.plurals.history_file_count, entry.files.size, entry.files.size) +
+                        " · " + formatBytes(entry.totalBytes)
+                },
                 style = MaterialTheme.typography.bodySmall,
             )
         },
@@ -260,7 +266,12 @@ private fun HistoryDetailDialog(entry: HistoryEntry, onDismiss: () -> Unit, onOp
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (entry.isSend) {
+                if (entry.message != null) {
+                    stringResource(
+                        if (entry.isSend) R.string.transfer_message_to else R.string.transfer_message_from,
+                        entry.peerName,
+                    )
+                } else if (entry.isSend) {
                     stringResource(R.string.transfer_to, entry.peerName)
                 } else {
                     stringResource(R.string.transfer_from, entry.peerName)
@@ -269,34 +280,48 @@ private fun HistoryDetailDialog(entry: HistoryEntry, onDismiss: () -> Unit, onOp
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                entry.files.forEach { file ->
+                if (entry.message != null) {
                     Surface(
-                        onClick = { if (file.savedUri != null) onOpenFile(file) },
                         shape = MaterialTheme.shapes.medium,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.InsertDriveFile,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                file.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                formatBytes(file.size),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        Text(
+                            entry.message!!,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                } else {
+                    entry.files.forEach { file ->
+                        Surface(
+                            onClick = { if (file.savedUri != null) onOpenFile(file) },
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.InsertDriveFile,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    file.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    formatBytes(file.size),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }

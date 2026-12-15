@@ -260,4 +260,26 @@
     <string name="verify_icons">图标</string>
     <string name="verify_text">文本</string>
     <string name="verify_question">在另一台设备上显示的内容相同吗？</string>
+
+    <string name="action_send_text">文本</string>
+    <string name="action_send_clipboard">剪贴板</string>
+    <string name="action_copy">复制</string>
+    <string name="text_input_title">输入消息</string>
+    <string name="text_input_hint">消息内容</string>
+    <string name="snack_clipboard_empty">剪贴板中没有文本</string>
+    <string name="snack_text_copied">已复制到剪贴板</string>
+    <string name="snack_cannot_open_link">没有可以打开此链接的应用</string>
+
+    <string name="receive_subtitle_message">发送给你一条消息：</string>
+    <string name="receive_subtitle_link">发送给你一个链接：</string>
+    <string name="notif_incoming_message_title">收到消息</string>
+
+    <string name="transfer_message_to">发送给 %1$s 的消息</string>
+    <string name="transfer_message_from">来自 %1$s 的消息</string>
+    <string name="transfer_message_sent">消息已发送</string>
+    <string name="transfer_message_received">消息已收到</string>
+
+    <plurals name="receive_subtitle_files">
+        <item quantity="other">想要发送给你 %1$d 个文件</item>
+    </plurals>
 </resources>

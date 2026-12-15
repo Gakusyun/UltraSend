@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Subject
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -92,6 +94,8 @@ internal fun HomeScreen(
     onRefresh: () -> Unit,
     onPickFiles: () -> Unit,
     onPickForBrowser: () -> Unit,
+    onSendText: () -> Unit,
+    onSendClipboard: () -> Unit,
     onSendToPeer: (PeerDevice) -> Unit,
     onShowTransfer: (String) -> Unit,
     onCancelTransfer: (String) -> Unit,
@@ -133,6 +137,22 @@ internal fun HomeScreen(
                     }
                 },
             ) {
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabExpanded = false
+                        onSendText()
+                    },
+                    text = { Text(stringResource(R.string.action_send_text)) },
+                    icon = { Icon(Icons.Rounded.Subject, contentDescription = null) },
+                )
+                FloatingActionButtonMenuItem(
+                    onClick = {
+                        fabExpanded = false
+                        onSendClipboard()
+                    },
+                    text = { Text(stringResource(R.string.action_send_clipboard)) },
+                    icon = { Icon(Icons.Rounded.ContentPaste, contentDescription = null) },
+                )
                 FloatingActionButtonMenuItem(
                     onClick = {
                         fabExpanded = false

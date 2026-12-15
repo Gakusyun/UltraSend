@@ -34,6 +34,7 @@ import com.chikika.ultrasend.core.PeerDevice
 @Composable
 internal fun PeerSheet(
     peers: List<PeerDevice>,
+    hasContent: Boolean,
     hasFiles: Boolean,
     favorites: Set<String>,
     onToggleFavorite: (PeerDevice) -> Unit,
@@ -64,7 +65,7 @@ internal fun PeerSheet(
             DeviceListItem(
                 peer = peer,
                 favorite = peer.fingerprint.uppercase() in favorites,
-                onClick = { if (hasFiles) onPeer(peer) },
+                onClick = { if (hasContent) onPeer(peer) },
                 onToggleFavorite = { onToggleFavorite(peer) },
                 showHost = false,
                 sendIconDescription = null,
@@ -72,9 +73,10 @@ internal fun PeerSheet(
                 modifier = Modifier.padding(vertical = 4.dp),
             )
         }
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
-        Surface(
-            onClick = onBrowserShare,
+        if (hasFiles) {
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            Surface(
+                onClick = onBrowserShare,
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.tertiaryContainer,
             modifier = Modifier.fillMaxWidth(),
@@ -104,6 +106,7 @@ internal fun PeerSheet(
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
                 }
+            }
             }
         }
     }

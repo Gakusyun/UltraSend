@@ -109,8 +109,11 @@ fun UltraSendRoot() {
     val favorites by container.favorites.favorites.collectAsStateWithLifecycle()
     val peerLogs by container.peerLogs.collectAsStateWithLifecycle()
     val sharedUris by container.pendingShare.collectAsStateWithLifecycle()
+    val sharedText by container.pendingSharedText.collectAsStateWithLifecycle()
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showTextInput by rememberSaveable { mutableStateOf(false) }
+    var pendingText by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingUris by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var showPeerSheet by remember { mutableStateOf(false) }
     var targetFingerprint by rememberSaveable { mutableStateOf<String?>(null) }
@@ -141,10 +144,36 @@ fun UltraSendRoot() {
         scope.launch { snackbarHostState.showSnackbar(message) }
     }
 
+    fun clipboardManager(): android.content.ClipboardManager =
+        context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+
     fun copyLink(url: String) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("UltraSend", url))
+        clipboardManager().setPrimaryClip(android.content.ClipData.newPlainText("UltraSend", url))
         showSnackbar(context.getString(R.string.snack_link_copied))
+    }
+
+    fun copyText(text: String) {
+        clipboardManager().setPrimaryClip(android.content.ClipData.newPlainText("UltraSend", text))
+        showSnackbar(context.getString(R.string.snack_text_copied))
+    }
+
+    fun readClipboardText(): String? = runCatching {
+        clipboardManager().primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    fun openTextLink(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, context.getString(R.string.action_open)))
+        }.onFailure { showSnackbar(context.getString(R.string.snack_cannot_open_link)) }
+    }
+
+    fun startTextFlow(text: String) {
+        if (text.isBlank()) return
+        pendingUris = emptyList()
+        pendingText = text.take(MAX_PENDING_TEXT_CHARS)
+        showPeerSheet = true
     }
 
     fun sendTo(peer: PeerDevice, uris: List<Uri>) {
@@ -153,11 +182,24 @@ fun UltraSendRoot() {
         showSnackbar(context.getString(R.string.snack_sending_to, peer.alias))
     }
 
+    fun sendTextTo(peer: PeerDevice, text: String) {
+        container.transfers.sendText(peer, text)
+        showSnackbar(context.getString(R.string.snack_sending_to, peer.alias))
+    }
+
     LaunchedEffect(sharedUris) {
         if (sharedUris.isNotEmpty()) {
+            pendingText = null
             pendingUris = sharedUris.map { it.toString() }
             showPeerSheet = true
             container.consumeSharedUris()
+        }
+    }
+
+    LaunchedEffect(sharedText) {
+        if (!sharedText.isNullOrBlank()) {
+            startTextFlow(sharedText!!)
+            container.consumeSharedText()
         }
     }
 
@@ -181,6 +223,7 @@ fun UltraSendRoot() {
             }
             peer != null -> sendTo(peer, picked)
             else -> {
+                pendingText = null
                 pendingUris = picked.map { it.toString() }
                 showPeerSheet = true
             }
@@ -281,6 +324,15 @@ fun UltraSendRoot() {
                     targetFingerprint = null
                     pickMode = PickMode.WEB
                     picker.launch(arrayOf("*/*"))
+                },
+                onSendText = { showTextInput = true },
+                onSendClipboard = {
+                    val text = readClipboardText()
+                    if (text == null) {
+                        showSnackbar(context.getString(R.string.snack_clipboard_empty))
+                    } else {
+                        startTextFlow(text)
+                    }
                 },
                 onSendToPeer = { peer ->
                     targetFingerprint = peer.fingerprint
@@ -435,13 +487,20 @@ fun UltraSendRoot() {
         ) {
             PeerSheet(
                 peers = peers,
+                hasContent = pendingUris.isNotEmpty() || pendingText != null,
                 hasFiles = pendingUris.isNotEmpty(),
                 favorites = favorites,
                 onToggleFavorite = { container.favorites.toggle(it.fingerprint) },
                 onPeer = { peer ->
                     showPeerSheet = false
-                    sendTo(peer, pendingUris.map(Uri::parse))
-                    pendingUris = emptyList()
+                    val text = pendingText
+                    if (text != null) {
+                        sendTextTo(peer, text)
+                        pendingText = null
+                    } else {
+                        sendTo(peer, pendingUris.map(Uri::parse))
+                        pendingUris = emptyList()
+                    }
                 },
                 onBrowserShare = {
                     showPeerSheet = false
@@ -449,16 +508,28 @@ fun UltraSendRoot() {
                         if (!ok) showSnackbar(context.getString(R.string.snack_web_share_failed))
                     }
                     pendingUris = emptyList()
+                    pendingText = null
                 },
             )
         }
     }
 
     incoming?.let { prompt ->
-        IncomingDialog(
+        IncomingHost(
             prompt = prompt,
-            onAccept = { container.transfers.acceptIncoming(prompt.request.sessionId) },
+            myFingerprint = fingerprint,
+            onAccept = {
+                if (prompt.message != null) {
+                    // The text came through `preview`; accept zero files so the
+                    // server answers 204 and nothing is written to Downloads.
+                    container.transfers.respondToIncoming(prompt.request.sessionId, emptySet())
+                } else {
+                    container.transfers.acceptIncoming(prompt.request.sessionId)
+                }
+            },
             onDecline = { container.transfers.declineIncoming(prompt.request.sessionId) },
+            onCopy = ::copyText,
+            onOpen = ::openTextLink,
         )
     }
 
@@ -556,6 +627,18 @@ fun UltraSendRoot() {
             },
         )
     }
+    if (showTextInput) {
+        MessageInputDialog(
+            onConfirm = { text ->
+                showTextInput = false
+                startTextFlow(text)
+            },
+            onDismiss = { showTextInput = false },
+        )
+    }
 }
 
 private enum class PickMode { PEER, WEB }
+
+/** Keeps saved Compose state small even if a large text is shared. */
+private const val MAX_PENDING_TEXT_CHARS = 64 * 1024
