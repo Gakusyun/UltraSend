@@ -36,3 +36,10 @@ Thumbs.db
 
 # Release signing (never commit)
 keystore.properties
+
+# Ai
+.codebuddy
+.claude
+
+# TEMP
+TODO/

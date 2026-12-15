@@ -8,6 +8,8 @@ Kotlin + Jetpack Compose + Material 3 Expressive 的 LocalSend 兼容 Android �
 
 上游参考检出为同级的 `../localsend-1.19.0`（Flutter + Rust）；协议行为有疑问时以它为准，`AGENTS.md` 记录了 TLS、multicast、web-send 的语义。`STYLE.md` 是本项目的 UI 规范（MD3 Expressive、语义令牌、无渐变、仅中英双语、响应式窗口类），改界面前先读它。
 
+Localsend 协议：https://github.com/localsend/protocol
+
 ## 构建
 
 环境：JDK 21（`/usr/lib/jvm/java-21-openjdk`）、Android SDK（`local.properties` 中 `sdk.dir=/opt/android-sdk`）。统一用 `./gradlew`，wrapper 固定 Gradle 9.9.3（腾讯镜像）；AGP 9.5.3、Kotlin 2.5.0、Compose BOM 2026.12.00、KSP 2.3.15。Material3 由 BOM 管理，不再单独钉 alpha；Expressive API 仍在使用处保留 `@OptIn(ExperimentalMaterial3ExpressiveApi::class)`。Java 编译目标为 17（`compileOptions`）。
