@@ -36,10 +36,28 @@ class DebugHarnessReceiver : BroadcastReceiver() {
                 )
             }
 
+            ACTION_SHARE -> {
+                val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "UltraSend")
+                dir.mkdirs()
+                val file = File(dir, "download-probe.txt")
+                file.writeText("UltraSend download probe\n")
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${BuildConfig.APPLICATION_ID}.files",
+                    file,
+                )
+                container.startWebShare(listOf(uri)) { ok ->
+                    Log.i(TAG, "share=$ok state=${container.webShare.value} sha256=${sha256Hex(file.readBytes())}")
+                }
+            }
+
             ACTION_SEND -> {
-                val peer = container.peers.value.firstOrNull()
+                val target = intent.getStringExtra("target")
+                val peer = container.peers.value.firstOrNull { candidate ->
+                    target == null || candidate.alias == target || candidate.host == target
+                }
                 if (peer == null) {
-                    Log.w(TAG, "no peer discovered yet")
+                    Log.w(TAG, "no matching peer discovered (target=$target)")
                     return
                 }
                 val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "UltraSend")
@@ -63,6 +81,7 @@ class DebugHarnessReceiver : BroadcastReceiver() {
     companion object {
         private const val TAG = "DebugHarness"
         const val ACTION_ENABLE = "com.chikika.ultrasend.debug.ENABLE"
+        const val ACTION_SHARE = "com.chikika.ultrasend.debug.SHARE"
         const val ACTION_DUMP = "com.chikika.ultrasend.debug.DUMP"
         const val ACTION_SEND = "com.chikika.ultrasend.debug.SEND"
     }
