@@ -36,6 +36,18 @@ class AddressUtilsTest {
     }
 
     @Test
+    fun browserLinksPreferIPv4() {
+        assertEquals(
+            "192.168.4.5",
+            preferredBrowserHost(listOf("2408:8250::1", "192.168.4.5", "fe80::1%12")),
+        )
+        assertEquals("10.0.0.1", preferredBrowserHost(listOf("10.0.0.1", "172.17.0.1")))
+        assertEquals("172.17.0.1", preferredBrowserHost(listOf("8.8.8.8", "172.17.0.1")))
+        assertEquals("fd00::1", preferredBrowserHost(listOf("2408:8250::1", "fd00::1")))
+        assertEquals("2408:8250::1", preferredBrowserHost(listOf("2408:8250::1")))
+    }
+
+    @Test
     fun detectsPrivateAndGlobalAddresses() {
         assertTrue(isPrivateAddress("192.168.4.5"))
         assertTrue(isPrivateAddress("10.0.0.1"))

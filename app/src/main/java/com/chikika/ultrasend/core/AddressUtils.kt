@@ -89,6 +89,22 @@ fun shortenHost(host: String): String {
     return "::$last" + if (!scope.isNullOrEmpty()) "%$scope" else ""
 }
 
+/**
+ * Picks the address most likely to work in a browser link: a private IPv4,
+ * then any IPv4, then ULA IPv6, then global IPv6. Browser pages are meant for
+ * devices on the same Wi-Fi, where IPv4 is both shorter and more reliable.
+ */
+fun preferredBrowserHost(candidates: List<String>): String? {
+    val ipv4 = candidates.filterNot(::isIpv6)
+    ipv4.firstOrNull(::isPrivateAddress)?.let { return it }
+    ipv4.firstOrNull()?.let { return it }
+    val ipv6 = candidates.filter(::isIpv6)
+    return ipv6.firstOrNull {
+        val head = it.substringBefore('%')
+        head.startsWith("fc", ignoreCase = true) || head.startsWith("fd", ignoreCase = true)
+    } ?: ipv6.firstOrNull()
+}
+
 fun isPrivateAddress(host: String): Boolean {
     if (!isIpv6(host)) {
         val parts = host.split('.').mapNotNull { it.toIntOrNull() }

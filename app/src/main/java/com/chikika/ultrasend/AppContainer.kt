@@ -14,6 +14,7 @@ import com.chikika.ultrasend.core.isIpv6
 import com.chikika.ultrasend.core.isPrivateAddress
 import com.chikika.ultrasend.core.normalizeHost
 import com.chikika.ultrasend.core.normalizeUserHost
+import com.chikika.ultrasend.core.preferredBrowserHost
 import com.chikika.ultrasend.core.DiscoveryService
 import com.chikika.ultrasend.core.IdentityStore
 import com.chikika.ultrasend.core.LocalSendServer
@@ -399,7 +400,7 @@ class AppContainer(context: Context) {
                 val webPort = server.start()
                 webShareServer = server
                 val addresses = localAddressesStatic()
-                val host = addresses.firstOrNull { isPrivate(it) } ?: addresses.firstOrNull()
+                val host = preferredBrowserHost(addresses)
                 val resolvedHost = host ?: "127.0.0.1"
                 _webShare.value = WebShareState(
                     url = server.indexUrl(resolvedHost),
@@ -492,7 +493,7 @@ class AppContainer(context: Context) {
                 val webPort = server.start()
                 webReceiveServer = server
                 val addresses = localAddressesStatic()
-                val host = addresses.firstOrNull { isPrivate(it) } ?: addresses.firstOrNull()
+                val host = preferredBrowserHost(addresses)
                 _webReceive.value = WebReceiveState(
                     url = server.url(host ?: "127.0.0.1"),
                     port = webPort,
